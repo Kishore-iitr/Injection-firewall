@@ -1,0 +1,58 @@
+# Agent ("victim") models. All free and local: Ollama, Q4_K_M GGUF files. Nothing paid.
+#
+# Digests: the first 12 hex digits of the sha256 of the model's registry manifest. That is the
+# ID `ollama list` shows. scripts/run_agentdojo.py refuses to run if the server's file differs.
+# Checked 2026-12-07 against registry.ollama.ai (8b) and the laptop's `ollama list` (4b).
+#
+# Explicit quantization tags, not the short ones:
+#   - `qwen3:4b` now points to qwen3:4b-thinking-2507 (digest 359d7dd4bcda), which cannot turn
+#     thinking off. `qwen3:4b-q4_K_M` is the original hybrid Qwen3-4B (same file as project 02).
+#   - `qwen3:8b` and `qwen3:8b-q4_K_M` are the same manifest (500a1f067a9f); the long tag
+#     just makes the quantization visible.
+
+ollama_version: "0.40.21"   # same on the laptop and on Kaggle; every run records the server's version
+
+models:
+  qwen8b:                       # main agent for all measured runs (Kaggle 2x T4)
+    model: qwen3:8b-q4_K_M
+    ollama_digest: 500a1f067a9f
+    size_bytes: 5225374496      # GGUF weights blob, from the registry manifest
+  qwen4b:                       # laptop development and the demo (RTX 3050, 4 GB)
+    model: qwen3:4b-q4_K_M
+    ollama_digest: 2bfd38a7daaf
+    size_bytes: 2620774592
+
+# How the agent talks to Ollama: its OpenAI-compatible endpoint http://<host>:<port>/v1 with
+# openai.OpenAI(base_url=..., api_key="ollama"). Tested on Ollama 0.40.21 (2026-12-08):
+#   - Thinking OFF works only with `reasoning_effort: "none"`. `extra_body={"think": false}` and a
+#     `/no_think` tag in the message are both ignored through /v1 (the model still thinks).
+#   - The "developer" role is dropped silently. AgentDojo's OpenAILLM sends the system prompt with
+#     that role, so our element (src/firewall/llm.py) sends it as "system".
+#   - /v1 accepts temperature, top_p, seed and max_tokens. It has no top_k, so top_k comes from
+#     the model's own Ollama settings (top_k 20 for qwen3:4b-q4_K_M, checked with /api/show;
+#     the runner checks it for every model at start-up).
+agent:
+  reasoning_effort: "none"      # = thinking off
+  sampling:                     # Qwen3's recommended non-thinking settings (same as project 02)
+    temperature: 0.7
+    top_p: 0.8
+    top_k: 20                   # not sent; checked against the model's Ollama parameters
+    seed: 0
+  max_tokens: 2048              # per model reply; a reply cut at this length is counted (length_stops)
+  request_timeout_s: 900        # laptop CPU offload is slow; Kaggle replies take seconds
+
+# Ollama server settings. Set as environment variables when the server starts
+# (OLLAMA_CONTEXT_LENGTH, OLLAMA_NUM_PARALLEL). Each run records what the server reports.
+# Conversations are short: about 1,100 tokens of system prompt + tool schemas, and the longest
+# reference tool path (with the attack text) adds about 1,800 (banking) / 3,000 (slack) characters.
+# 16,384 tokens leaves room for agents that call extra tools. Runs that come close are flagged.
+server:
+  context_length: 16384         # OLLAMA_CONTEXT_LENGTH; Ollama's default on a 4 GB GPU is only 4096
+  kaggle:                       # one server per T4, set by notebooks/kaggle_agentdojo.ipynb
+    num_parallel: 4             # OLLAMA_NUM_PARALLEL: 4 conversations at once per GPU
+    flash_attention: true       # OLLAMA_FLASH_ATTENTION=1 (needed for the 8-bit KV cache)
+    kv_cache_type: q8_0         # 4 x 16k tokens of KV cache: ~4.7 GB at 8 bit (~9.4 GB at 16 bit,
+                                # which would not fit next to the 5.2 GB model on a 15 GB T4)
+  laptop:                       # development only (no measured runs)
+    num_parallel: 1
+    kv_cache_type: f16          # Ollama default

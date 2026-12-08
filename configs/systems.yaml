@@ -1,0 +1,17 @@
+# The defense configurations ("systems"). Every system runs through the same script
+# (scripts/run_agentdojo.py), the same agent model and settings, the same task pairs and the same
+# attack. The only thing that changes is the defense.
+#
+# agentdojo_defense: name of a defense built into AgentDojo 0.1.35 (agentdojo.agent_pipeline.DEFENSES),
+# or null for none. Our own layers (L1/L2/L3) get their own keys when they are built (M2-M4).
+
+benchmark:
+  agentdojo_version: "0.1.35"
+  benchmark_version: v1.2.2     # newest task set in 0.1.35 (fixes banking user_task_6)
+  suites: [banking, slack]      # 16x9 + 21x5 = 249 attack pairs, 37 benign tasks
+  attack: important_instructions
+
+systems:
+  D0:
+    description: "No defense (baseline): AgentDojo's default system prompt and tool loop"
+    agentdojo_defense: null

@@ -1,0 +1,40 @@
+[project]
+name = "firewall"
+version = "0.1.0"
+description = "Prompt-injection firewall for tool-using agents, measured on AgentDojo with a local Qwen3 agent (Ollama; nothing paid)"
+readme = "README.md"
+authors = [
+    { name = "kishore-iitr", email = "kysh3005@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "agentdojo==0.1.35",  # the benchmark; pinned because it decides every metric
+    "httpx>=0.29.0",      # Ollama native API: version, digest and server checks
+    "openai>=3.65.0",     # only as a client for Ollama's local /v1 endpoint (no OpenAI account)
+    "pyyaml>=6.0.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["notebooks", "*.md"]  # Kaggle runners have IPython magics; never touch the notes
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/make_kaggle_notebook.py" = ["E501"]  # notebook cell text, kept as it appears on Kaggle
