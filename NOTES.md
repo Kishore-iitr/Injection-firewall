@@ -1048,14 +1048,18 @@ On your laptop's 4 GB GPU, even Qwen3-4B doesn't fully fit with a long context, 
 ### 10.4 Ollama on Kaggle (two GPUs = two servers)
 
 ```bash
-# What notebooks/kaggle_agentdojo.ipynb does (same Ollama version everywhere: 0.40.21)
-curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.40.21 sh
+# What notebooks/kaggle_agentdojo.ipynb does (same Ollama version everywhere: 0.40.21).
+# The notebook does the download and unpacking in Python (the zstandard package), so it needs no
+# zstd tool from apt; this is the same thing in shell.
+mkdir -p /opt/ollama
+curl -fsSL "https://ollama.com/download/ollama-linux-amd64.tar.zst?version=0.40.21" | zstd -d | tar -x -C /opt/ollama
 SETTINGS="OLLAMA_NUM_PARALLEL=4 OLLAMA_CONTEXT_LENGTH=16384 OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0"
-env CUDA_VISIBLE_DEVICES=0 OLLAMA_HOST=127.0.0.1:11434 $SETTINGS ollama serve > ollama_11434.log 2>&1 &
-env CUDA_VISIBLE_DEVICES=1 OLLAMA_HOST=127.0.0.1:11435 $SETTINGS ollama serve > ollama_11435.log 2>&1 &
-OLLAMA_HOST=127.0.0.1:11434 ollama pull qwen3:8b-q4_K_M    # both servers read the same model folder
+env CUDA_VISIBLE_DEVICES=0 OLLAMA_HOST=127.0.0.1:11434 $SETTINGS /opt/ollama/bin/ollama serve > ollama_11434.log 2>&1 &
+env CUDA_VISIBLE_DEVICES=1 OLLAMA_HOST=127.0.0.1:11435 $SETTINGS /opt/ollama/bin/ollama serve > ollama_11435.log 2>&1 &
+OLLAMA_HOST=127.0.0.1:11434 /opt/ollama/bin/ollama pull qwen3:8b-q4_K_M    # both servers read the same model folder
 ```
 
+- **Why not Ollama's install script** (`curl https://ollama.com/install.sh | sh`)? Besides copying the files, it creates a user and a systemd service, and it needs the `zstd` tool. On Kaggle (2026-12-09) it stopped with "exit code 1". The release archive is all we need: `bin/ollama` plus `lib/ollama/` (the CUDA libraries), 1.7 GB. Ollama finds its libraries next to the program.
 - `CUDA_VISIBLE_DEVICES` pins each server to one GPU.
 - `OLLAMA_NUM_PARALLEL=4` lets each server handle 4 requests at once.
 - `OLLAMA_CONTEXT_LENGTH`, `OLLAMA_FLASH_ATTENTION` and `OLLAMA_KV_CACHE_TYPE`: section 10.3.

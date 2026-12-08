@@ -111,12 +111,36 @@ sh("nvidia-smi --query-gpu=index,name,memory.total --format=csv")
 """
 
 OLLAMA = """\
-# Ollama, pinned to the laptop's version: one server per GPU, WORKERS requests at once each.
-import urllib.request
+# Ollama, pinned to the laptop's version, unpacked straight from its release archive into
+# /opt/ollama (outside /kaggle/working, so it isn't saved with the notebook). Not Ollama's install
+# script: that one also sets up systemd and users and needs the zstd tool from apt, and in a
+# Kaggle container it can stop with "exit code 1" without saying why.
+import shutil, tarfile, urllib.request
 
-sh("apt-get install -y -qq zstd > /dev/null 2>&1 || true")
-sh(f"curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION={OLLAMA_VERSION} sh")
+OLLAMA_BIN = "/opt/ollama/bin/ollama"
 
+
+def ollama_version():
+    if not os.path.exists(OLLAMA_BIN):
+        return None
+    out = subprocess.run([OLLAMA_BIN, "--version"], capture_output=True, text=True)
+    found = re.findall(r"\\d+\\.\\d+\\.\\d+", out.stdout + out.stderr)
+    return found[-1] if found else None
+
+
+if ollama_version() != OLLAMA_VERSION:
+    sh("pip install -q zstandard")
+    import zstandard
+    shutil.rmtree("/opt/ollama", ignore_errors=True)
+    url = f"https://ollama.com/download/ollama-linux-amd64.tar.zst?version={OLLAMA_VERSION}"
+    print("downloading and unpacking", url, "(about 1.7 GB)")
+    with urllib.request.urlopen(url) as r, zstandard.ZstdDecompressor().stream_reader(r) as z:
+        with tarfile.open(fileobj=z, mode="r|") as tar:
+            tar.extractall("/opt/ollama", filter="tar")
+assert ollama_version() == OLLAMA_VERSION, f"{OLLAMA_BIN} is {ollama_version()}, want {OLLAMA_VERSION}"
+print("Ollama", ollama_version(), "at", OLLAMA_BIN)
+
+# One server per GPU, WORKERS requests at once each.
 n_gpus = len(subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True).stdout.strip().splitlines())
 PORTS = [11434 + g for g in range(min(n_gpus, 2))]
 servers = {}
@@ -125,17 +149,21 @@ for gpu, port in enumerate(PORTS):
                OLLAMA_NUM_PARALLEL=str(WORKERS), OLLAMA_CONTEXT_LENGTH=str(CONTEXT_LENGTH),
                OLLAMA_FLASH_ATTENTION="1", OLLAMA_KV_CACHE_TYPE=KV_CACHE_TYPE,
                OLLAMA_KEEP_ALIVE="24h", OLLAMA_MAX_LOADED_MODELS="1")
-    servers[port] = subprocess.Popen(["ollama", "serve"], env=env, stderr=subprocess.STDOUT,
-                                     stdout=open(f"{LOGS}/{STAMP}_ollama_{port}.log", "w"))
+    log_path = f"{LOGS}/{STAMP}_ollama_{port}.log"
+    servers[port] = subprocess.Popen([OLLAMA_BIN, "serve"], env=env, stderr=subprocess.STDOUT,
+                                     stdout=open(log_path, "w"))
     for _ in range(60):
         try:
             print(port, json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/version")))
             break
         except OSError:
             time.sleep(1)
+    else:
+        print(open(log_path).read()[-3000:])
+        raise RuntimeError(f"Ollama server on port {port} didn't start (its log is above)")
 # Both servers read the same model folder, so one pull is enough.
-sh(f"OLLAMA_HOST=127.0.0.1:11434 ollama pull {MODEL_TAG}")
-sh("OLLAMA_HOST=127.0.0.1:11434 ollama list")
+sh(f"OLLAMA_HOST=127.0.0.1:11434 {OLLAMA_BIN} pull {MODEL_TAG}")
+sh(f"OLLAMA_HOST=127.0.0.1:11434 {OLLAMA_BIN} list")
 print("ports:", PORTS)
 """
 

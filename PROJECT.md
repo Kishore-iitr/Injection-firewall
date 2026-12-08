@@ -181,3 +181,11 @@ _(Claude appends here at the end of each session.)_
 **Next step:** the user adds the `HF_TOKEN` secret (write access) on Kaggle and runs `notebooks/kaggle_agentdojo.ipynb` (D0 pilot: 20 banking runs, `qwen3:8b-q4_K_M`). Then: pull the run JSON from the Hub, record seconds per run, the full-workload time and the M0 gate result here, and the user confirms the model before M1.
 
 **User decision (2026-12-09):** keep Ollama 0.40.21 with the GGUF `qwen3:8b-q4_K_M` on Kaggle; no vLLM. The pilot measures the real seconds per run first. If the full workload then doesn't fit in about one Kaggle session, the first step is more parallel slots in Ollama (same model file), proposed to the user before it is used.
+
+### 2026-12-09 · M0: Ollama install fixed for Kaggle
+
+**Done**
+- First Kaggle try stopped at the Ollama cell: `curl https://ollama.com/install.sh | OLLAMA_VERSION=0.40.21 sh` gave "exit code 1". The cell hid the output of `apt-get install zstd` (run without `apt-get update`), and 0.40.21 exists only as a `.tar.zst` archive, so the likely cause is a missing `zstd`. The script can also fail in its systemd/user steps. (Project 02 ran the same line with `!`, which ignores exit codes.)
+- The notebook no longer uses the install script. It downloads the pinned release archive (`ollama-linux-amd64.tar.zst?version=0.40.21`, 1.7 GB: `bin/ollama` + `lib/ollama/`) and unpacks it into `/opt/ollama` with Python (`zstandard` + `tarfile`, safe `filter="tar"`). Then it checks that `ollama --version` is 0.40.21. A server that doesn't start now stops the notebook and shows its log. Checked on the laptop: the archive's layout, and that every file in it passes the safe unpack filter.
+
+**Next step:** the user re-imports the notebook from GitHub and runs the pilot again.
