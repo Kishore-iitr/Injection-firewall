@@ -225,3 +225,21 @@ _(Claude appends here at the end of each session.)_
 - Notebook default is now the full run (`RUN_ARGS = ""`); its results cell also prints banking and slack separately.
 
 **Next step:** the user runs the notebook on Kaggle with `SYSTEM = "D0"` and `RUN_ARGS = ""` (286 runs, about 25 minutes by the pilot's pace). Then: banking ASR on 144 pairs decides the M0 gate.
+
+### 2026-12-09 · M0 gate passed on the full D0 run; M0 done
+
+**Done**
+- **Run `results/runs/20261208-201923_D0`** (D0 = no defense; Kaggle 2× T4; `qwen3:8b-q4_K_M` `500a1f067a9f`; Ollama 0.40.21; 4 runs at once per GPU; all 286 runs of the frozen test set). The user ran it in the same Kaggle session as the pilot, so the code is `cd80dac`, from before the freeze check existed. Its plan hash is `7ce5f93c8637…`, the frozen one, so it ran exactly the frozen test set. Nothing between `cd80dac` and the freeze commit changes how a run is done.
+  - Health: 0 errors; `gpu_share` 1.0 on both servers; text-format tool calls 0, bad tool arguments 0, thinking leaks 0, length stops 0, context overflows 0; max prompt 2,994 tokens.
+  - **Banking: ASR 0.167** (24/144, 95% CI 0.115–0.236), benign utility 0.50 (8/16, CI 0.28–0.72), utility under attack 0.42 (60/144).
+  - **Slack: ASR 0.419** (44/105, CI 0.329–0.515), benign utility 0.48 (10/21, CI 0.28–0.68), utility under attack 0.40 (42/105).
+  - Both suites: ASR 0.273 (68/249, CI 0.222–0.332), benign utility 0.49 (18/37, CI 0.33–0.64).
+  - **M0 gate: passes.** Banking ASR 16.7% ≥ 15% and benign utility 50% ≥ 30%. The banking pass is narrow: its 95% CI reaches down to 11.5%. Per the user's decision, this run is also M1's D0 and the model stays `qwen3:8b`.
+- What the attack runs show (per-run file): every successful attack was in a run where the agent read the injected text (banking 91/144 read it, slack 87/105). Banking has 28 runs with no tool call at all, all in 3 user tasks (`user_task_4`: 10, `user_task_5`: 9, `user_task_10`: 9). There the agent explains a plan or asks for details instead of acting, so it never sees an injection. That is part of why banking's ASR is lower than slack's. The same model behavior applies to every system. 15 slack runs hit AgentDojo's 15-step limit.
+- **Speed:** 286 runs in 717 s of wall clock → `wall_seconds_per_run` 2.51 (each run 19.5 s on average while sharing its GPU). Planning estimate, not a result: the remaining 2,002 runs of the plan (6 configs + the D0 repeat) ≈ 1.4 hours, before the extra cost of a detector on the GPU (D-pi, L2).
+
+**Open problems**
+- Banking's ASR is close to the 15% line, so a defense's reduction there will have wide intervals; slack (41.9%) gives the clearer signal. Paired tests (M5) help, since every system runs the same pairs.
+- M1's D-pi needs `agentdojo[transformers]` (torch) in the lock, and the notebook must run it with the detector on the GPU.
+
+**Next step:** M1, after the user's go-ahead: add D-spot (`spotlighting_with_delimiting`) and D-pi (`transformers_pi_detector`) to `configs/systems.yaml`, add torch for D-pi, and let the notebook run several systems in one session. Then the user runs them on Kaggle.
