@@ -189,3 +189,12 @@ _(Claude appends here at the end of each session.)_
 - The notebook no longer uses the install script. It downloads the pinned release archive (`ollama-linux-amd64.tar.zst?version=0.40.21`, 1.7 GB: `bin/ollama` + `lib/ollama/`) and unpacks it into `/opt/ollama` with Python (`zstandard` + `tarfile`, safe `filter="tar"`). Then it checks that `ollama --version` is 0.40.21. A server that doesn't start now stops the notebook and shows its log. Checked on the laptop: the archive's layout, and that every file in it passes the safe unpack filter.
 
 **Next step:** the user re-imports the notebook from GitHub and runs the pilot again.
+
+### 2026-12-09 · M0: stand-alone save cell (committed, not pushed)
+
+**Done**
+- The notebook's last cell (SAVE) now works on its own: it reads `HF_TOKEN` from the Kaggle secrets itself and uses Kaggle's Python with the repo's `src/firewall/hub.py`, so a kernel restart or a failed cell doesn't stop it. It uploads `results/`, `data/partial/` and the logs. It no longer stops the Ollama servers or deletes `.venv`. Tested by running the cell alone, with stand-ins for the secrets and the Hub.
+- `hub.push` never replaces a bigger (newer) copy on the Hub with a smaller local one: such folder files are skipped with a warning, and a single file raises. Tests in `tests/test_hub.py`.
+- Not pushed to GitHub on the user's request (a Kaggle run was going). The running session doesn't need it: it already saves every 2 minutes.
+
+**Next step:** push when the user says so; then the user's Kaggle pilot results.

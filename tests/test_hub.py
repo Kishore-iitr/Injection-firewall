@@ -49,3 +49,49 @@ def test_periodic_push_stop_reports_unsaved_file(tmp_path):
         raise OSError("network down")
 
     assert PeriodicPush(path, push, every_s=3600).start().stop() is False
+
+
+def test_bigger_on_hub_finds_files_a_push_would_shrink(tmp_path):
+    from firewall.hub import bigger_on_hub
+
+    (tmp_path / "pilot").mkdir()
+    (tmp_path / "old.jsonl").write_text("a\n")  # Hub has more runs: keep the Hub's
+    (tmp_path / "new.jsonl").write_text("a\nb\n")  # local has more runs: push it
+    (tmp_path / "pilot" / "run.json").write_text("{}")  # not on the Hub yet: push it
+    sizes = {"data/partial/old.jsonl": 6, "data/partial/new.jsonl": 2, "other/x": 99}
+    assert bigger_on_hub(tmp_path, "data/partial/", sizes) == ["old.jsonl"]
+    assert bigger_on_hub(tmp_path / "old.jsonl", "data/partial/old.jsonl", sizes) == ["old.jsonl"]
+    assert bigger_on_hub(tmp_path / "new.jsonl", "data/partial/new.jsonl", sizes) == []
+
+
+def test_push_never_shrinks_a_hub_checkpoint(tmp_path, monkeypatch):
+    import pytest
+
+    from firewall import hub
+
+    calls = []
+
+    class FakeApi:
+        def list_repo_tree(self, repo_id, recursive):
+            from types import SimpleNamespace as NS
+
+            return [NS(path="data/partial/old.jsonl", size=100), NS(path="data/partial")]
+
+        def upload_folder(self, **kw):
+            calls.append(("folder", kw["ignore_patterns"]))
+
+        def upload_file(self, **kw):
+            calls.append(("file", kw["path_in_repo"]))
+
+    monkeypatch.setattr(hub, "api", FakeApi)
+    folder = tmp_path / "partial"
+    folder.mkdir()
+    (folder / "old.jsonl").write_text("a\n")
+    (folder / "new.jsonl").write_text("a\n")
+    assert hub.push(folder, "data/partial", "me/runs") is True
+    assert calls[-1] == ("folder", ["smoke/*", "**/__pycache__/*", "old.jsonl"])
+    with pytest.raises(ValueError, match="bigger"):
+        hub.push(folder / "old.jsonl", "data/partial/old.jsonl", "me/runs")
+    assert hub.push(folder / "new.jsonl", "data/partial/new.jsonl", "me/runs") is True
+    assert calls[-1] == ("file", "data/partial/new.jsonl")
+    assert hub.push(tmp_path / "missing", "logs", "me/runs") is False

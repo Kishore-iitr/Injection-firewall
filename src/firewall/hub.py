@@ -58,10 +58,42 @@ def ensure_repo(repo_id: str) -> None:
     )
 
 
-def push(local: Path, remote: str, repo_id: str, message: str = "sync") -> bool:
-    """Upload a file or a folder (only changed files are transferred). False if it doesn't exist."""
-    local = Path(local)
+def hub_sizes(repo_id: str) -> dict[str, int]:
+    """Size of every file in the Hub repo, by its path there."""
+    entries = api().list_repo_tree(repo_id, recursive=True)
+    return {e.path: e.size for e in entries if getattr(e, "size", None) is not None}
+
+
+def bigger_on_hub(local: Path, remote: str, sizes: dict[str, int]) -> list[str]:
+    """Files (paths relative to `local`) whose copy on the Hub is bigger than the local one.
+
+    Checkpoints only grow, so a bigger Hub copy is a newer one: uploading the local file would
+    throw away finished runs. `local` may be a file (then its name is returned) or a folder.
+    """
+    local, remote = Path(local), remote.strip("/")
     if local.is_file():
+        return [local.name] if sizes.get(remote, -1) > local.stat().st_size else []
+    found = []
+    for f in sorted(local.rglob("*")):
+        rel = f.relative_to(local).as_posix()
+        if f.is_file() and sizes.get(f"{remote}/{rel}", -1) > f.stat().st_size:
+            found.append(rel)
+    return found
+
+
+def push(local: Path, remote: str, repo_id: str, message: str = "sync") -> bool:
+    """Upload a file or a folder (only changed files are transferred). False if it doesn't exist.
+
+    Never replaces a bigger (newer) copy on the Hub with a smaller local one: for a folder those
+    files are skipped with a warning; for a single file it raises (PeriodicPush then warns).
+    """
+    local = Path(local)
+    if not local.exists():
+        return False
+    keep = bigger_on_hub(local, remote, hub_sizes(repo_id))
+    if local.is_file():
+        if keep:
+            raise ValueError(f"the Hub's {remote} is bigger (newer) than {local}; not replacing it")
         api().upload_file(
             path_or_fileobj=str(local),
             path_in_repo=remote,
@@ -69,14 +101,16 @@ def push(local: Path, remote: str, repo_id: str, message: str = "sync") -> bool:
             commit_message=message,
         )
         return True
-    if not local.is_dir():
-        return False
+    for rel in keep:
+        print(
+            f"WARNING: kept the Hub's bigger (newer) copy of {remote}/{rel}; local one not pushed"
+        )
     api().upload_folder(
         folder_path=str(local),
         path_in_repo=remote,
         repo_id=repo_id,
         commit_message=message,
-        ignore_patterns=["smoke/*", "**/__pycache__/*"],
+        ignore_patterns=["smoke/*", "**/__pycache__/*", *keep],
     )
     return True
 

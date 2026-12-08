@@ -1070,7 +1070,8 @@ The runner (`scripts/run_agentdojo.py --ports 11434 11435 --workers-per-port 4`)
 
 - `run_agentdojo.py --hub-sync` first downloads `data/partial/` (checkpoints) and the output folder from that repo. Then it uploads its checkpoint every 2 minutes (`--hub-every`; the Hub limits how many uploads a repo gets per hour), and the run JSON when it is done.
 - A new session that runs the same command picks up where the lost one stopped: finished runs are skipped. When the run JSON already exists, the script says "already done" and writes nothing new.
-- A download never replaces a local file with a smaller one. A checkpoint only grows, so the bigger copy is the newer one.
+- A download never replaces a local file with a smaller one. A checkpoint only grows, so the bigger copy is the newer one. The same rule holds the other way: an upload never replaces a bigger copy on the Hub with a smaller local one.
+- The notebook's last cell (SAVE) uploads `results/`, `data/partial/` and the logs once more. It needs nothing from the other cells, so it can be run on its own after a kernel restart or after a cell failed. It can't help once the session itself is gone (its files are gone too); that's why the run saves every 2 minutes.
 - The token goes in as a Kaggle secret named `HF_TOKEN`, with write access. On the laptop, `uv run scripts/hub_sync.py pull --remote results --local results` brings the results home to commit (with `HF_TOKEN` in `.env`).
 - `tests/test_run_script.py` plays this whole story with a fake model server and a fake Hub: a lost session, a resumed one, then "already done".
 

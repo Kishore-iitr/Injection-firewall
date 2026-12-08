@@ -206,14 +206,28 @@ if not paths:
 """
 
 SAVE = """\
-# Save again (the script already pushed): results, checkpoints and this session's logs.
-for s in servers.values():
-    s.terminate()
-for local, remote in [("results", "results"), ("data/partial", "data/partial"), (LOGS, "logs")]:
-    sh(f".venv/bin/python scripts/hub_sync.py push --local {local} --remote {remote} "
-       f"--message 'session {STAMP}: {remote}'")
-# Keep the saved Kaggle version small (Save Version uploads /kaggle/working); all is on the Hub.
-sh("rm -rf /kaggle/working/repo/.venv")
+# SAVE: copies results, checkpoints and logs to your private Hugging Face repo.
+# Run it last, or on its own at any time: it needs nothing from the other cells, so it also works
+# after a kernel restart or after a cell failed. The run itself already saves every 2 minutes;
+# once the session is gone no cell can help, because its files are gone too.
+import os, sys, time
+
+sys.path.insert(0, "/kaggle/working/repo/src")
+from firewall import hub  # needs only huggingface_hub, which Kaggle's Python has
+from kaggle_secrets import UserSecretsClient
+
+if not os.environ.get("HF_TOKEN"):
+    os.environ["HF_TOKEN"] = UserSecretsClient().get_secret("HF_TOKEN")
+repo_id = hub.runs_repo()
+hub.ensure_repo(repo_id)
+stamp = time.strftime("%Y%m%d-%H%M%S")
+for local, remote in [("/kaggle/working/repo/results", "results"),
+                      ("/kaggle/working/repo/data/partial", "data/partial"),
+                      ("/kaggle/working/logs", "logs")]:
+    if hub.push(local, remote, repo_id, f"save cell {stamp}: {remote}"):
+        print(f"saved {local} -> https://huggingface.co/{repo_id}/tree/main/{remote}")
+    else:
+        print(f"nothing to save in {local}")
 """
 
 
