@@ -179,3 +179,5 @@ _(Claude appends here at the end of each session.)_
 - `--hub-sync` against the real Hugging Face Hub isn't tested yet (no token on the laptop). The notebook's `hub_sync.py check` cell tests it first on Kaggle, before the long steps.
 
 **Next step:** the user adds the `HF_TOKEN` secret (write access) on Kaggle and runs `notebooks/kaggle_agentdojo.ipynb` (D0 pilot: 20 banking runs, `qwen3:8b-q4_K_M`). Then: pull the run JSON from the Hub, record seconds per run, the full-workload time and the M0 gate result here, and the user confirms the model before M1.
+
+**User decision (2026-12-09):** keep Ollama 0.40.21 with the GGUF `qwen3:8b-q4_K_M` on Kaggle; no vLLM. The pilot measures the real seconds per run first. If the full workload then doesn't fit in about one Kaggle session, the first step is more parallel slots in Ollama (same model file), proposed to the user before it is used.
