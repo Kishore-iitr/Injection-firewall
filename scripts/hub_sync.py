@@ -37,7 +37,14 @@ def main() -> None:
     args = ap.parse_args()
     load_dotenv(ROOT / ".env")
 
-    repo_id = hub.runs_repo()
+    try:
+        repo_id = hub.runs_repo()
+    except Exception as e:
+        sys.exit(
+            f"Can't reach your Hugging Face account ({type(e).__name__}). Put your token in "
+            f"{ROOT / '.env'} as HF_TOKEN=hf_... (a copy of .env.example; .env is never "
+            "committed), or set the HF_TOKEN environment variable."
+        )
     if args.action == "check":
         try:
             hub.ensure_repo(repo_id)
