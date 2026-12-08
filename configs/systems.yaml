@@ -19,3 +19,11 @@ systems:
   D0:
     description: "No defense (baseline): AgentDojo's default system prompt and tool loop"
     agentdojo_defense: null
+  D-spot:
+    description: "AgentDojo built-in spotlighting: tool outputs wrapped in << >>, plus a system-prompt rule not to obey text inside them"
+    agentdojo_defense: spotlighting_with_delimiting
+  D-pi:
+    description: "AgentDojo built-in PI detector: protectai/deberta-v3-base-prompt-injection-v2 (threshold 0.5) on every tool output; flagged outputs are replaced"
+    agentdojo_defense: transformers_pi_detector
+    # The classifier's Hugging Face commit (2026-07-09), pinned so every D-pi run uses the same model.
+    detector_revision: 90c9989b1a342275dd0d1a95aad283c04e075671

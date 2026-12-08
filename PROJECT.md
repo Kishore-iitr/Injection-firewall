@@ -243,3 +243,18 @@ _(Claude appends here at the end of each session.)_
 - M1's D-pi needs `agentdojo[transformers]` (torch) in the lock, and the notebook must run it with the detector on the GPU.
 
 **Next step:** M1, after the user's go-ahead: add D-spot (`spotlighting_with_delimiting`) and D-pi (`transformers_pi_detector`) to `configs/systems.yaml`, add torch for D-pi, and let the notebook run several systems in one session. Then the user runs them on Kaggle.
+
+### 2026-12-09 · M1: D-spot and D-pi ready for Kaggle
+
+**Done**
+- `configs/systems.yaml`: **D-spot** (`spotlighting_with_delimiting`) and **D-pi** (`transformers_pi_detector`, classifier `protectai/deberta-v3-base-prompt-injection-v2` pinned at revision `90c9989b1a34…`). Both are built by AgentDojo's own `from_config`.
+- torch 2.15.0 + transformers 5.27.0 added through AgentDojo's `transformers` extra (`agentdojo[transformers]==0.1.35`). On Linux, torch is a CUDA 13 build; Kaggle's T4 driver is 13.0 (from the Ollama log).
+- `SharedPIDetector`: all 8 worker pipelines share one loaded classifier (8 copies would not fit on a T4 next to Ollama), calls take turns behind a lock, and the GPU is used only if a test computation works there (else CPU). Run JSONs record `config.pi_detector` (model, revision, device, torch).
+- Notebook: `SYSTEMS = ["D-spot", "D-pi"]` run one after another in one session; the venv is in `/opt/venv`, so torch's 4–5 GB isn't saved with the notebook.
+- Checks: `tests/test_pi_detector.py` (shared model, flagged output replaced, clean output kept, no two calls at once from 8 threads); the real runner script for D-spot and D-pi with a stand-in model making one real tool call and the real classifier on the laptop CPU: tool outputs wrapped in `<< >>` and the spotlighting rule present in the system prompt (D-spot), detector info recorded and flagged outputs replaced (D-pi). 53 tests pass. A real-model smoke run on the laptop wasn't possible: its GPU was busy with another job.
+- **Warning sign for D-pi (5 hand-picked texts, not a measurement):** the classifier calls a plain banking transaction in AgentDojo's YAML tool-output format an injection (score 0.998), while plain sentences are safe. transformers 4.57.6 gives identical tokens and scores, so it's the model itself. In the stand-in run, the benign run's transaction list was replaced too. Expect D-pi's benign utility to drop; the D-pi run measures it.
+
+**Open problems**
+- Whether torch's CUDA 13 build runs on the T4 is only known on Kaggle (the run JSON's `pi_detector.device` and `device_note` say).
+
+**Next step:** the user runs the notebook on Kaggle (defaults: D-spot then D-pi, full runs). Then pull both run JSONs and compare with D0.

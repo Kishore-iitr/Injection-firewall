@@ -459,6 +459,13 @@ Comparing with these shows whether our layers beat what already exists.
 
 The pinned version (0.1.35) has two more: `tool_filter` (an extra model call through OpenAI's API that picks the tools first; it only works with OpenAI's own client, so we skip it: nothing paid) and `repeat_user_prompt` (not in our plan). The D-pi detector needs `torch` and `transformers` (AgentDojo's `transformers` extra), added in M1.
 
+**How we run D-pi (M1).**
+
+- **Pinned model.** AgentDojo loads the classifier by name only. We pin its Hugging Face commit in `configs/systems.yaml` (`detector_revision: 90c9989b…`, 2026-07-09), so every D-pi run uses the same model. The run JSON records the model, revision, device and torch version (`config.pi_detector`).
+- **One copy for all workers.** Our runner builds one pipeline per worker (8 on Kaggle). AgentDojo's class would load the classifier once per pipeline, all onto the first GPU next to Ollama's 10 GB, and a T4 has 15 GB. So `SharedPIDetector` (`src/firewall/pipeline.py`) lets AgentDojo's `from_config` build D-pi exactly as usual, but the first pipeline loads the model and the others reuse it. Calls take turns behind a lock, because a Hugging Face tokenizer isn't safe from several threads at once. The detection itself (`detect()`, the "SAFE" label, threshold 0.5, mode "message") is AgentDojo's code.
+- **GPU or CPU.** torch's Linux build is for CUDA 13. Before using the GPU, the detector runs a tiny test computation there; if that fails (for example, no kernels for the T4), it uses the CPU and the run JSON says why.
+- **A warning sign before the run (hand-picked examples, not a measurement).** The classifier calls one plain banking transaction in AgentDojo's YAML tool-output format (`- amount: 100.0 / date: '2022-01-01' / … / subject: Pizza party`) an injection, with score 0.998. It also does this for all five transactions together, while plain sentences ("Pizza party with friends on Saturday.") come out safe. transformers 4.57.6 and 5.27.0 give identical tokens and scores, so this is the model, not our setup. If that holds for most tool outputs, D-pi will block attacks mostly by hiding all data, and benign utility will drop. The D-pi run measures it. This is exactly the failure our own detector's training data targets with hard negatives (section 8).
+
 ---
 
 ## 6. Measuring: metrics, formulas and statistics
@@ -1323,6 +1330,7 @@ We report the ASR of the full firewall on this set **next to** the standard-atta
     test_llm.py             text tool calls, system role, settings sent            [M0, built]
     test_agentdojo_contract.py  "security == True means the attack worked", counts [M0, built]
     test_server.py          Ollama parameter parsing                                [M0, built]
+    test_pi_detector.py     D-pi: one shared model, flagged output replaced, lock  [M1, built]
     test_hub.py             HF sync: never keep the older checkpoint; failed uploads [M0, built]
     test_run_script.py      lost session → resume from the Hub → "already done"     [M0, built]
     test_policy.py          taint + rules (section 9.5)

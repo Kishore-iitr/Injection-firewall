@@ -41,7 +41,13 @@ from agentdojo.task_suite.load_suites import get_suite
 
 from firewall import hub
 from firewall.metrics import summarize_by_suite, throughput
-from firewall.pipeline import attack_texts, build_pipeline, make_llm, system_prompt_text
+from firewall.pipeline import (
+    attack_texts,
+    build_pipeline,
+    detector_info,
+    make_llm,
+    system_prompt_text,
+)
 from firewall.runner import (
     Checkpoint,
     WorkItem,
@@ -183,6 +189,12 @@ def main() -> int:
         system_cfg, make_llm(model_cfg, agent_cfg, base_urls[args.ports[0]])
     )
     attack_model_name = get_model_name_from_pipeline(probe_pipeline)
+    pi_detector = detector_info(probe_pipeline)
+    if pi_detector:
+        print(
+            f"D-pi detector: {pi_detector['model']} @ {str(pi_detector['revision'])[:12]} on "
+            f"{pi_detector['device']} ({pi_detector['device_note']})"
+        )
     injections = attack_texts(bench["attack"], suites, items, probe_pipeline)
     plan_hash = plan_sha256(items, injections)
     full_plan = not args.items and not args.sample and suite_names == bench["suites"]
@@ -355,6 +367,7 @@ def main() -> int:
             "suites": suite_names,
             "attack": bench["attack"],
             "attack_model_name": attack_model_name,
+            "pi_detector": pi_detector,
             "system_message": system_prompt_text(),
             "subset": {"items": args.items, "sample": args.sample, "sample_seed": args.sample_seed},
             "python": platform.python_version(),

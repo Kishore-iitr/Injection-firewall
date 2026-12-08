@@ -22,14 +22,17 @@ Free: Kaggle GPUs, open models, a public benchmark. This notebook only sets thin
 **uv** (same lockfile and Python 3.12 as the laptop), runs the unit tests, installs **Ollama
 0.40.21** (the laptop's version), starts **one Ollama server per T4** (ports 11434 and 11435, 4
 requests at once each), pulls `qwen3:8b-q4_K_M` (the script stops if the model file's digest
-differs from `configs/models.yaml`), and runs the system in `SYSTEM` with the arguments in
-`RUN_ARGS`.
+differs from `configs/models.yaml`), and runs each system in `SYSTEMS`, one after another, with
+the arguments in `RUN_ARGS`. The Python environment goes to `/opt/venv`, outside
+`/kaggle/working`, so the 4-5 GB of torch isn't saved with the notebook.
 
-**Default = a full run** of the system in `SYSTEM` (D0 = no defense): banking + slack, 286 runs
-(37 benign + 249 attack pairs), about 25 minutes on 2x T4. The script refuses to start if the
-run list or attack texts differ from the frozen test set in `configs/systems.yaml`. The M0 pilot
-was `RUN_ARGS = "--suites banking --sample 20 --tag pilot --out-dir results/pilot"`; a repeat run
-of a system gets its own tag, e.g. `RUN_ARGS = "--tag rep"`.
+**Default = M1:** full runs of D-spot and D-pi (D0 is done: `results/runs/20261208-201923_D0`).
+Each is banking + slack, 286 runs (37 benign + 249 attack pairs), about 15-30 minutes on 2x T4.
+The script refuses to start if the run list or attack texts differ from the frozen test set in
+`configs/systems.yaml`. D-pi loads its classifier once, on GPU 0 next to Ollama (or on the CPU if
+torch can't use the T4; the run JSON says which). The M0 pilot was
+`RUN_ARGS = "--suites banking --sample 20 --tag pilot --out-dir results/pilot"`; a repeat run of a
+system gets its own tag, e.g. `RUN_ARGS = "--tag rep"`.
 
 **Nothing is lost if the session dies.** Progress goes to your private Hugging Face repo
 `huggingface.co/<you>/injection-firewall-runs` every 2 minutes, and the run JSON when it is done.
@@ -45,7 +48,7 @@ REPO_URL = "https://github.com/Kishore-iitr/Injection-firewall.git"
 BRANCH = "main"
 OLLAMA_VERSION = "0.40.21"            # same as the laptop; the script checks it on every server
 MODEL_KEY, MODEL_TAG = "qwen8b", "qwen3:8b-q4_K_M"   # configs/models.yaml
-SYSTEM = "D0"                         # configs/systems.yaml
+SYSTEMS = ["D-spot", "D-pi"]          # configs/systems.yaml; run one after another (M1)
 RUN_ARGS = ""                          # "" = full run (frozen test set); see the intro for others
 WORKERS = 4                           # requests at once per GPU (= OLLAMA_NUM_PARALLEL)
 CONTEXT_LENGTH = 16384                # tokens per conversation (configs/models.yaml: server)
@@ -103,13 +106,17 @@ sh("git log --oneline -1")
 """
 
 INSTALL = """\
-# Same locked dependencies as the laptop, in a separate Python 3.12 venv (Kaggle's packages untouched).
+# Same locked dependencies as the laptop, in a separate Python 3.12 venv (Kaggle's packages
+# untouched). The venv lives in /opt/venv, outside /kaggle/working, so it isn't saved with the
+# notebook (torch with its CUDA libraries is 4-5 GB).
+os.environ["UV_PROJECT_ENVIRONMENT"] = "/opt/venv"
+PY = "/opt/venv/bin/python"
 sh("pip install -q uv")
 sh("uv sync --frozen -q")
-sh(".venv/bin/python -c 'import sys, agentdojo, firewall; print(sys.version)'")
-sh(".venv/bin/python -m pytest -q")
+sh(f"{PY} -c 'import sys, torch, agentdojo, firewall; print(sys.version, torch.__version__)'")
+sh(f"{PY} -m pytest -q")
 # Can the token write to the private repo? (creates huggingface.co/<you>/injection-firewall-runs)
-sh(".venv/bin/python scripts/hub_sync.py check")
+sh(f"{PY} scripts/hub_sync.py check")
 sh("nvidia-smi --query-gpu=index,name,memory.total --format=csv")
 """
 
@@ -171,24 +178,29 @@ print("ports:", PORTS)
 """
 
 RUN = """\
-# The run. --hub-sync: pulls earlier progress from your private HF repo, pushes the checkpoint
-# every 2 minutes and the run JSON at the end. Run All again after a lost session to resume.
-# Exit code 0 = done, 2 = some runs failed after retries (run this cell again), 3 = time limit.
-cmd = (f".venv/bin/python scripts/run_agentdojo.py --system {SYSTEM} --model {MODEL_KEY} "
-       f"--ports {' '.join(map(str, PORTS))} --workers-per-port {WORKERS} --stop-at {STOP_AT:.0f} "
-       f"--hardware 'Kaggle {len(PORTS)}x Tesla T4' {RUN_ARGS} --hub-sync "
-       f"--server-env OLLAMA_NUM_PARALLEL={WORKERS} OLLAMA_CONTEXT_LENGTH={CONTEXT_LENGTH} "
-       f"OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE={KV_CACHE_TYPE}")
-print(cmd)
-run_log = []
-with open(f"{LOGS}/{STAMP}_run.log", "a") as log:
-    proc = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    for line in proc.stdout:
-        print(line, end="")
-        log.write(line)
-        run_log.append(line)
-proc.wait()
-print("exit code", proc.returncode)
+# The runs, one system after another. --hub-sync: pulls earlier progress from your private HF
+# repo, pushes the checkpoint every 2 minutes and the run JSON at the end; a finished system is
+# skipped. Run All again after a lost session to resume.
+# Exit code 0 = done, 2 = some runs failed after retries (Run All again), 3 = time limit.
+run_log, exit_codes = [], {}
+for system in SYSTEMS:
+    cmd = (f"{PY} scripts/run_agentdojo.py --system {system} --model {MODEL_KEY} "
+           f"--ports {' '.join(map(str, PORTS))} --workers-per-port {WORKERS} --stop-at {STOP_AT:.0f} "
+           f"--hardware 'Kaggle {len(PORTS)}x Tesla T4' {RUN_ARGS} --hub-sync "
+           f"--server-env OLLAMA_NUM_PARALLEL={WORKERS} OLLAMA_CONTEXT_LENGTH={CONTEXT_LENGTH} "
+           f"OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE={KV_CACHE_TYPE}")
+    print(cmd)
+    with open(f"{LOGS}/{STAMP}_run.log", "a") as log:
+        proc = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for line in proc.stdout:
+            print(line, end="")
+            log.write(line)
+            run_log.append(line)
+    exit_codes[system] = proc.wait()
+    print(system, "exit code", exit_codes[system])
+    if exit_codes[system] == 3:
+        break  # time limit: no new system starts
+print("exit codes:", exit_codes)
 """
 
 SHOW = """\
