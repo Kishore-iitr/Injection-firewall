@@ -629,7 +629,9 @@ source = { editable = "." }
 dependencies = [
     { name = "agentdojo" },
     { name = "httpx" },
+    { name = "huggingface-hub" },
     { name = "openai" },
+    { name = "python-dotenv" },
     { name = "pyyaml" },
 ]
 
@@ -643,7 +645,9 @@ dev = [
 requires-dist = [
     { name = "agentdojo", specifier = "==0.1.35" },
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "huggingface-hub", specifier = ">=1.0" },
     { name = "openai", specifier = ">=3.65.0" },
+    { name = "python-dotenv", specifier = ">=1.0" },
     { name = "pyyaml", specifier = ">=6.0.4" },
 ]
 

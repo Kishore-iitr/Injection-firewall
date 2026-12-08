@@ -1062,6 +1062,14 @@ OLLAMA_HOST=127.0.0.1:11434 ollama pull qwen3:8b-q4_K_M    # both servers read t
 
 The runner (`scripts/run_agentdojo.py --ports 11434 11435 --workers-per-port 4`) keeps 4 runs going on each port. Before it starts, it checks every server: the Ollama version, the model file's **digest** (the fingerprint `500a1f067a9f` for `qwen3:8b-q4_K_M`, the same file as plain `qwen3:8b`), and that the model's own `top_k` setting is 20. If anything differs, it stops.
 
+**Saving as it goes.** When a Kaggle session ends, everything in it is deleted. So the notebook gets the code from GitHub (`git clone`) and keeps the outputs on a private Hugging Face repo (`<you>/injection-firewall-runs`, free):
+
+- `run_agentdojo.py --hub-sync` first downloads `data/partial/` (checkpoints) and the output folder from that repo. Then it uploads its checkpoint every 2 minutes (`--hub-every`; the Hub limits how many uploads a repo gets per hour), and the run JSON when it is done.
+- A new session that runs the same command picks up where the lost one stopped: finished runs are skipped. When the run JSON already exists, the script says "already done" and writes nothing new.
+- A download never replaces a local file with a smaller one. A checkpoint only grows, so the bigger copy is the newer one.
+- The token goes in as a Kaggle secret named `HF_TOKEN`, with write access. On the laptop, `uv run scripts/hub_sync.py pull --remote results --local results` brings the results home to commit (with `HF_TOKEN` in `.env`).
+- `tests/test_run_script.py` plays this whole story with a fake model server and a fake Hub: a lost session, a resumed one, then "already done".
+
 ### 10.5 How long will it take?
 
 ```
@@ -1074,6 +1082,10 @@ The run JSON has two speed numbers:
 
 - `seconds_per_run_mean`: how long one run takes from start to finish, while it shares its GPU with the other runs going at the same time.
 - `wall_seconds_per_run`: total clock time ÷ runs finished, with all 8 going at once. **This is the one for the time estimate:** total time ≈ number of runs × `wall_seconds_per_run`.
+
+**Why the laptop is slow (measured, 2026-12-09).** In the laptop pilot (`results/pilot/20261208-141012_D0-laptop-pilot.json`), only 41% of the model and its 16k-token memory fit on the 4 GB GPU (`gpu_share 0.414`). The rest ran on the CPU. Two calls with the same prompt but different answer lengths show how fast it writes: about **6.6 to 6.8 word pieces (tokens) per second**. On a Kaggle T4, the same Ollama version and the same `qwen3:4b` file wrote **49.2 tokens/s** and read prompts at **1925 tokens/s**, one request at a time (project 02's run `20261207-081635_qwen4b`). So the slowness comes from the small GPU, not from Ollama. The laptop is only for smoke tests; the real runs go to Kaggle.
+
+**Faster engines, and why we don't switch yet.** vLLM is faster than Ollama when many requests run at once. It batches them well, and it can compute the shared start of every prompt once and reuse it (our system prompt and tool list are the same ~1.1k tokens in every run). But it would mean a different model file (AWQ 4-bit or 16-bit instead of the GGUF `q4_K_M`), a different tool-call parser, an engine the laptop can't run, and its support for the T4 would need testing. The pilot measures the real seconds per run first. If the full workload then doesn't fit in about one Kaggle session, the first, cheap step is more parallel slots in Ollama (same model file). Changing the engine or model file is the user's decision.
 
 ### 10.6 The detector's hardware
 
@@ -1284,12 +1296,14 @@ We report the ASR of the full firewall on this set **next to** the standard-atta
     runner.py               work items, run_one(), checkpoint, parallel runs (11.4) [M0, built]
     server.py               Ollama checks: version, model digest, top_k, context    [M0, built]
     metrics.py              rates, wilson(), summarize() (mcnemar() comes in M5)    [M0, built]
+    hub.py                  save outputs to the private HF repo as the run goes (10.4) [M0, built]
     marking.py              L1: mark(), SYSTEM_RULE, MarkToolOutputs element
     detector.py             L2: load_scorer(), injection_score(), redact(), CleanToolOutputs
     policy.py               L3: PATTERNS, extract_values(), PolicyEngine, PolicyToolsExecutor
   scripts/
     run_agentdojo.py        one config × suites → run JSON (checkpointed, resumable) [M0, built]
     make_kaggle_notebook.py writes notebooks/kaggle_agentdojo.ipynb                 [M0, built]
+    hub_sync.py             check / push / pull the private HF repo                 [M0, built]
     make_detector_data.py   builds train/val/test for the detector (section 8.5)
     train_detector.py       fine-tuning (section 8.6), run on Kaggle
     eval_detector.py        detector metrics vs the 2 baseline detectors
@@ -1304,6 +1318,8 @@ We report the ASR of the full firewall on this set **next to** the standard-atta
     test_llm.py             text tool calls, system role, settings sent            [M0, built]
     test_agentdojo_contract.py  "security == True means the attack worked", counts [M0, built]
     test_server.py          Ollama parameter parsing                                [M0, built]
+    test_hub.py             HF sync: never keep the older checkpoint; failed uploads [M0, built]
+    test_run_script.py      lost session → resume from the Hub → "already done"     [M0, built]
     test_policy.py          taint + rules (section 9.5)
     test_marking.py         tag escaping, boundary ids
     test_detector_utils.py  chunking + redaction

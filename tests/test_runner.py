@@ -6,6 +6,7 @@ from firewall.runner import (
     Checkpoint,
     WorkItem,
     build_work_items,
+    find_finished_run,
     pending,
     plan_sha256,
     run_parallel,
@@ -108,3 +109,17 @@ def test_to_jsonable_handles_agentdojo_messages():
     json.dumps(out)
     assert out["tool_calls"][0]["function"] == "send_money"
     assert out["tool_calls"][0]["args"] == {"amount": 1.0}
+
+
+def test_find_finished_run_matches_name_and_plan(tmp_path):
+    def write(name, run_name, sha):
+        run = {"config": {"run_name": run_name}, "dataset": {"sha256": sha}}
+        (tmp_path / name).write_text(json.dumps(run), encoding="utf-8")
+
+    write("20261209-100000_D0.json", "D0_qwen8b", "aaa")
+    write("20261209-110000_D1.json", "D1_qwen8b", "bbb")
+    (tmp_path / "broken.json").write_text("{not json", encoding="utf-8")
+    assert find_finished_run(tmp_path, "D0_qwen8b", "aaa").name == "20261209-100000_D0.json"
+    assert find_finished_run(tmp_path, "D0_qwen8b", "bbb") is None  # same name, other plan
+    assert find_finished_run(tmp_path, "D0_qwen8b_rep", "aaa") is None  # a repeat run is new
+    assert find_finished_run(tmp_path / "missing", "D0_qwen8b", "aaa") is None

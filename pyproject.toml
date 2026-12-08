@@ -10,7 +10,9 @@ requires-python = ">=3.12"
 dependencies = [
     "agentdojo==0.1.35",  # the benchmark; pinned because it decides every metric
     "httpx>=0.29.0",      # Ollama native API: version, digest and server checks
+    "huggingface-hub>=1.0",  # Kaggle outputs saved to a private HF repo as the run goes
     "openai>=3.65.0",     # only as a client for Ollama's local /v1 endpoint (no OpenAI account)
+    "python-dotenv>=1.0",    # HF_TOKEN from .env on the laptop
     "pyyaml>=6.0.4",
 ]
 

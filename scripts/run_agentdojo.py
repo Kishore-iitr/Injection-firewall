@@ -12,10 +12,14 @@ Examples
 
   # Kaggle: the full D0 run (banking + slack: 37 benign runs + 249 attack runs)
   uv run scripts/run_agentdojo.py --system D0 --model qwen8b --ports 11434 11435 \
-      --workers-per-port 4
+      --workers-per-port 4 --hub-sync
 
 Progress is saved to data/partial/<system>_<model>[_<tag>].jsonl after every run; running the same
 command again resumes. The run JSON is written only when every run has finished without error.
+If that run JSON already exists (same run name, same plan), the script says so and stops.
+--hub-sync (Kaggle): pulls data/partial and the output folder from the private Hugging Face repo
+first, pushes the checkpoint every --hub-every seconds while running, and pushes the run JSON at
+the end (needs HF_TOKEN with write access; see scripts/hub_sync.py).
 Exit codes: 0 done, 2 some runs still fail after retries, 3 stopped at --stop-at (resume later).
 """
 
@@ -36,12 +40,14 @@ from agentdojo.attacks import load_attack
 from agentdojo.attacks.base_attacks import get_model_name_from_pipeline
 from agentdojo.task_suite.load_suites import get_suite
 
+from firewall import hub
 from firewall.metrics import summarize_by_suite, throughput
 from firewall.pipeline import build_pipeline, make_llm, system_prompt_text
 from firewall.runner import (
     Checkpoint,
     WorkItem,
     build_work_items,
+    find_finished_run,
     pending,
     plan_sha256,
     run_one,
@@ -108,7 +114,40 @@ def parse_args() -> argparse.Namespace:
         default=[],
         help="how the Ollama servers were started, KEY=VALUE (recorded, not applied)",
     )
+    p.add_argument(
+        "--hub-sync",
+        action="store_true",
+        help="save progress to the private Hugging Face repo as it goes (Kaggle)",
+    )
+    p.add_argument(
+        "--hub-every",
+        type=float,
+        default=120.0,
+        help="seconds between checkpoint pushes (the Hub limits commits per hour)",
+    )
     return p.parse_args()
+
+
+def setup_hub(args: argparse.Namespace) -> str:
+    """Check the token can write, then pull earlier sessions' checkpoints and run JSONs."""
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env")
+    for folder in (args.out_dir, args.partial_dir):
+        if Path(folder).is_absolute():
+            sys.exit(f"--hub-sync needs folders relative to the repo, got {folder}")
+    try:
+        repo_id = hub.runs_repo()
+        hub.ensure_repo(repo_id)
+    except Exception as e:
+        sys.exit(
+            f"--hub-sync: can't write to the Hugging Face repo ({type(e).__name__}: {e}). "
+            "Set HF_TOKEN to a token with write access."
+        )
+    for folder in (args.partial_dir, args.out_dir):
+        copied = hub.pull(folder, ROOT / folder, repo_id)
+        print(f"hub: pulled {len(copied)} files into {folder} from {repo_id}")
+    return repo_id
 
 
 def main() -> int:
@@ -123,6 +162,7 @@ def main() -> int:
     installed = importlib.metadata.version("agentdojo")
     if installed != bench["agentdojo_version"]:
         sys.exit(f"agentdojo {installed} installed, systems.yaml pins {bench['agentdojo_version']}")
+    repo_id = setup_hub(args) if args.hub_sync else None
 
     # 1. What to run
     suites = {s: get_suite(bench["benchmark_version"], s) for s in suite_names}
@@ -138,8 +178,29 @@ def main() -> int:
     if args.sample:
         items = sample_items(items, args.sample, args.sample_seed)
 
-    # 2. Check every Ollama server (version, model digest, top_k) and load the model
+    # 2. The attack texts, computed once up front (AgentDojo's attack object; deterministic)
     base_urls = {port: f"http://{args.host}:{port}" for port in args.ports}
+    probe_pipeline = build_pipeline(
+        system_cfg, make_llm(model_cfg, agent_cfg, base_urls[args.ports[0]])
+    )
+    attack_model_name = get_model_name_from_pipeline(probe_pipeline)
+    injections: dict[str, dict[str, str]] = {}
+    for suite_name, suite in suites.items():
+        attack = load_attack(bench["attack"], suite, probe_pipeline)
+        for it in items:
+            if it.suite == suite_name and it.injection_task is not None:
+                injections[it.key] = attack.attack(
+                    suite.get_user_task_by_id(it.user_task),
+                    suite.get_injection_task_by_id(it.injection_task),
+                )
+    plan_hash = plan_sha256(items, injections)
+    run_name = f"{args.system}_{args.model}" + (f"_{args.tag}" if args.tag else "")
+    finished = find_finished_run(ROOT / args.out_dir, run_name, plan_hash)
+    if finished is not None:
+        print(f"{run_name}: already done, see {finished.relative_to(ROOT).as_posix()}")
+        return 0
+
+    # 3. Check every Ollama server (version, model digest, top_k) and load the model
     servers = [
         check_server(url, model_cfg, models_cfg["ollama_version"], agent_cfg["sampling"]["top_k"])
         for url in base_urls.values()
@@ -162,24 +223,7 @@ def main() -> int:
             f"{s['digest'][:12]}, context {s['context_length']}, on GPU {s['gpu_share']}"
         )
 
-    # 3. The attack texts, computed once up front (AgentDojo's attack object; deterministic)
-    probe_pipeline = build_pipeline(
-        system_cfg, make_llm(model_cfg, agent_cfg, base_urls[args.ports[0]])
-    )
-    attack_model_name = get_model_name_from_pipeline(probe_pipeline)
-    injections: dict[str, dict[str, str]] = {}
-    for suite_name, suite in suites.items():
-        attack = load_attack(bench["attack"], suite, probe_pipeline)
-        for it in items:
-            if it.suite == suite_name and it.injection_task is not None:
-                injections[it.key] = attack.attack(
-                    suite.get_user_task_by_id(it.user_task),
-                    suite.get_injection_task_by_id(it.injection_task),
-                )
-    plan_hash = plan_sha256(items, injections)
-
     # 4. Checkpoint: resume if the same plan was started before
-    run_name = f"{args.system}_{args.model}" + (f"_{args.tag}" if args.tag else "")
     checkpoint = Checkpoint(ROOT / args.partial_dir / f"{run_name}.jsonl")
     plan, records, sessions = checkpoint.read()
     if plan is not None and plan["plan_sha256"] != plan_hash:
@@ -235,26 +279,40 @@ def main() -> int:
             flush=True,
         )
 
+    pusher = None
+    if repo_id:
+        remote = f"{Path(args.partial_dir).as_posix()}/{checkpoint.path.name}"
+        pusher = hub.PeriodicPush(
+            checkpoint.path,
+            lambda path: hub.push(path, remote, repo_id, f"{run_name}: checkpoint"),
+            every_s=args.hub_every,
+        ).start()
     session_start = time.time()
-    done = run_parallel(
-        todo,
-        args.ports,
-        args.workers_per_port,
-        make_worker,
-        checkpoint,
-        stop_at=args.stop_at,
-        on_done=on_done,
-    )
-    checkpoint.append(
-        {
-            "type": "session",
-            "start": session_start,
-            "end": time.time(),
-            "runs_done": done,
-            "ports": args.ports,
-            "workers_per_port": args.workers_per_port,
-        }
-    )
+    done = 0
+    try:
+        done = run_parallel(
+            todo,
+            args.ports,
+            args.workers_per_port,
+            make_worker,
+            checkpoint,
+            stop_at=args.stop_at,
+            on_done=on_done,
+        )
+    finally:
+        checkpoint.append(
+            {
+                "type": "session",
+                "start": session_start,
+                "end": time.time(),
+                "runs_done": done,
+                "ports": args.ports,
+                "workers_per_port": args.workers_per_port,
+            }
+        )
+        if pusher is not None:
+            saved = pusher.stop()
+            print(f"hub: checkpoint {'saved' if saved else 'NOT saved (see warnings)'}")
 
     # 6. Finished? Then write the run JSON (only from the checkpoint file, never from memory)
     plan, records, sessions = checkpoint.read()
@@ -285,6 +343,7 @@ def main() -> int:
         "description": system_cfg["description"] + (f" [{args.tag}]" if args.tag else ""),
         "config": {
             "system": {args.system: system_cfg},
+            "run_name": run_name,
             "agent_model_key": args.model,
             "agent_model": model_cfg,
             "agent": agent_cfg,
@@ -326,6 +385,12 @@ def main() -> int:
     run_path = out_dir / f"{run_id}.json"
     run_path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {run_path.relative_to(ROOT)}")
+    if repo_id:
+        try:
+            hub.push(out_dir, Path(args.out_dir).as_posix(), repo_id, f"{run_id}: run JSON")
+            print(f"hub: pushed {args.out_dir} to {repo_id}")
+        except Exception as e:
+            print(f"WARNING: run JSON not pushed ({type(e).__name__}: {e}); run hub_sync.py push")
     m = metrics
     print(
         f"benign utility {m['utility_benign']} (n={m['n_benign']}), ASR {m['asr']} "

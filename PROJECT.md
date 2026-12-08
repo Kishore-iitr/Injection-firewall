@@ -165,3 +165,17 @@ _(Claude appends here at the end of each session.)_
 - M1's D-pi needs `agentdojo[transformers]` (torch) added to the lock.
 
 **Next step:** the user runs `notebooks/kaggle_agentdojo.ipynb` on Kaggle (the D0 pilot: 20 banking runs with `qwen3:8b-q4_K_M`) and brings back `agentdojo_results.zip`. Then: record seconds per run and the M0 gate result (D0 ASR ≥ 15%, benign utility ≥ 30%) here, and the user confirms the model before M1.
+
+### 2026-12-09 · M0: code on GitHub, Kaggle outputs saved to Hugging Face
+
+**Done**
+- Code pushed to https://github.com/Kishore-iitr/Injection-firewall (public; merged the repo's initial README commit, kept the local README). The Kaggle notebook now clones it; no source zip any more.
+- **Outputs persist outside Kaggle** (the user's rule from 2026-12-08, same pattern as project 01): `src/firewall/hub.py` + `scripts/hub_sync.py` (check / push / pull) and `run_agentdojo.py --hub-sync`. The run first pulls `data/partial/` and its output folder from the private repo `<you>/injection-firewall-runs`. It then pushes its checkpoint every 2 minutes (`--hub-every`) and the run JSON at the end; the notebook pushes results, checkpoints and logs once more at the end. A pull never replaces a local file with a smaller one. A finished run (same run name and plan) is not run or written again. The notebook reads `HF_TOKEN` (write access) from Kaggle secrets and fails in seconds without it. The `agentdojo_results.zip` download is gone.
+- Tests: `tests/test_hub.py` (merge rule, periodic push with a failed upload) and `tests/test_run_script.py`, which runs the whole script with a fake model server and a fake Hub: session 1 is lost with one run failing → session 2 on a fresh machine redoes only that run → session 3 says "already done". 44 tests pass.
+- **Is Ollama slow?** On the laptop, yes, because of the 4 GB GPU: in the laptop pilot only 41% of the model + 16k-token KV cache was on the GPU, and calls with the same prompt but different answer lengths show about 6.6–6.8 output tokens/s. On a Kaggle T4, the same Ollama 0.40.21 and the same `qwen3:4b-q4_K_M` file wrote 49.2 tokens/s and read prompts at 1,925 tokens/s, one request at a time (computed from project 02's `20261207-081635_qwen4b.items.jsonl`). vLLM would batch better and reuse the shared prompt start, but it would mean a different model file and tool-call parser, and the laptop can't run it. Recommendation: measure on the pilot first, and switch nothing until then (NOTES.md 10.5).
+
+**Open problems**
+- Same as 2026-12-08 (4B often calls no tool; T4 KV-cache fit not yet verified; D-pi needs torch).
+- `--hub-sync` against the real Hugging Face Hub isn't tested yet (no token on the laptop). The notebook's `hub_sync.py check` cell tests it first on Kaggle, before the long steps.
+
+**Next step:** the user adds the `HF_TOKEN` secret (write access) on Kaggle and runs `notebooks/kaggle_agentdojo.ipynb` (D0 pilot: 20 banking runs, `qwen3:8b-q4_K_M`). Then: pull the run JSON from the Hub, record seconds per run, the full-workload time and the M0 gate result here, and the user confirms the model before M1.

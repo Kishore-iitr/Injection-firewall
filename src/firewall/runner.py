@@ -159,6 +159,24 @@ def pending(items: list[WorkItem], records: dict[str, dict]) -> list[WorkItem]:
     return [it for it in items if it.key not in records or records[it.key].get("error")]
 
 
+def find_finished_run(out_dir: Path, run_name: str, plan_hash: str) -> Path | None:
+    """The run JSON already written for this run (same name and same plan), if there is one.
+
+    Lets "Run All" on Kaggle skip a finished run instead of writing a second run JSON for it.
+    """
+    for path in sorted(Path(out_dir).glob("*.json")):
+        try:
+            run = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if (
+            run.get("config", {}).get("run_name") == run_name
+            and run.get("dataset", {}).get("sha256") == plan_hash
+        ):
+            return path
+    return None
+
+
 # --- one run --------------------------------------------------------------------------------
 
 
