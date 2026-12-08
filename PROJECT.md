@@ -215,3 +215,13 @@ _(Claude appends here at the end of each session.)_
 - Benign utility counts AgentDojo quirks too (`user_task_8` always counts as done); same for every system.
 
 **Next step:** the user chooses: keep `qwen3:8b` and settle the gate on the full D0 run (banking's 144 attack pairs; if the gate passes, that run is also M1's D0), or switch the model now.
+
+**User decision (2026-12-09):** keep `qwen3:8b-q4_K_M` as the agent and settle the M0 gate on the full D0 run (banking's 144 attack pairs). If banking ASR is ≥ 15% there, that run is also M1's D0; if not, the numbers go back to the user to choose another model. Note: the gate is decided on the test tasks themselves, as the spec defines it. It picks the victim model for every system alike and tunes no defense.
+
+### 2026-12-09 · Test set frozen before the first baseline
+
+**Done**
+- `configs/systems.yaml` → `benchmark.frozen_plan_sha256` = `7ce5f93c8637…`: the sha256 of the full run list (banking + slack, 37 benign + 249 attack pairs = 286 runs) and AgentDojo's exact attack texts. `run_agentdojo.py` refuses a full run whose plan differs. `tests/test_agentdojo_contract.py` checks that the plan matches for D0, D-spot (`spotlighting_with_delimiting`) and `repeat_user_prompt`: the attack texts don't depend on the defense. (D-pi needs torch, not installed yet.) 49 tests pass.
+- Notebook default is now the full run (`RUN_ARGS = ""`); its results cell also prints banking and slack separately.
+
+**Next step:** the user runs the notebook on Kaggle with `SYSTEM = "D0"` and `RUN_ARGS = ""` (286 runs, about 25 minutes by the pilot's pace). Then: banking ASR on 144 pairs decides the M0 gate.

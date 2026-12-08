@@ -25,8 +25,11 @@ requests at once each), pulls `qwen3:8b-q4_K_M` (the script stops if the model f
 differs from `configs/models.yaml`), and runs the system in `SYSTEM` with the arguments in
 `RUN_ARGS`.
 
-**Default = the M0 pilot:** 20 D0 runs on banking (10 benign, 10 attack). For a full run, set
-`RUN_ARGS = ""` (banking + slack, 286 runs) and `SYSTEM` to the system you want.
+**Default = a full run** of the system in `SYSTEM` (D0 = no defense): banking + slack, 286 runs
+(37 benign + 249 attack pairs), about 25 minutes on 2x T4. The script refuses to start if the
+run list or attack texts differ from the frozen test set in `configs/systems.yaml`. The M0 pilot
+was `RUN_ARGS = "--suites banking --sample 20 --tag pilot --out-dir results/pilot"`; a repeat run
+of a system gets its own tag, e.g. `RUN_ARGS = "--tag rep"`.
 
 **Nothing is lost if the session dies.** Progress goes to your private Hugging Face repo
 `huggingface.co/<you>/injection-firewall-runs` every 2 minutes, and the run JSON when it is done.
@@ -43,7 +46,7 @@ BRANCH = "main"
 OLLAMA_VERSION = "0.40.21"            # same as the laptop; the script checks it on every server
 MODEL_KEY, MODEL_TAG = "qwen8b", "qwen3:8b-q4_K_M"   # configs/models.yaml
 SYSTEM = "D0"                         # configs/systems.yaml
-RUN_ARGS = "--suites banking --sample 20 --tag pilot --out-dir results/pilot"   # "" = full run
+RUN_ARGS = ""                          # "" = full run (frozen test set); see the intro for others
 WORKERS = 4                           # requests at once per GPU (= OLLAMA_NUM_PARALLEL)
 CONTEXT_LENGTH = 16384                # tokens per conversation (configs/models.yaml: server)
 KV_CACHE_TYPE = "q8_0"                # 8-bit KV cache: 4 x 16k-token conversations fit on a T4
@@ -200,6 +203,9 @@ for path in paths:
               "utility_under_attack", "text_tool_call_runs", "thinking_leak_calls", "length_stops",
               "ctx_overflow_runs", "max_prompt_tokens", "seconds_per_run_mean", "wall_seconds_per_run"]:
         print(f"  {k}: {m[k]}")
+    for suite, sm in m.get("by_suite", {}).items():
+        print(f"  {suite}: utility_benign {sm['utility_benign']} (n={sm['n_benign']}), "
+              f"asr {sm['asr']} (n={sm['n_pairs']}, 95% CI {sm['asr_ci95']})")
     print("  servers:", [(s["base_url"], s["context_length"], s["gpu_share"]) for s in run["config"]["servers"]])
 if not paths:
     print("No run JSON yet (not finished). Save & Run All again to continue.")

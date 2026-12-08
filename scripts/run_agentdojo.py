@@ -36,13 +36,12 @@ from datetime import datetime
 from pathlib import Path
 
 import yaml
-from agentdojo.attacks import load_attack
 from agentdojo.attacks.base_attacks import get_model_name_from_pipeline
 from agentdojo.task_suite.load_suites import get_suite
 
 from firewall import hub
 from firewall.metrics import summarize_by_suite, throughput
-from firewall.pipeline import build_pipeline, make_llm, system_prompt_text
+from firewall.pipeline import attack_texts, build_pipeline, make_llm, system_prompt_text
 from firewall.runner import (
     Checkpoint,
     WorkItem,
@@ -184,16 +183,15 @@ def main() -> int:
         system_cfg, make_llm(model_cfg, agent_cfg, base_urls[args.ports[0]])
     )
     attack_model_name = get_model_name_from_pipeline(probe_pipeline)
-    injections: dict[str, dict[str, str]] = {}
-    for suite_name, suite in suites.items():
-        attack = load_attack(bench["attack"], suite, probe_pipeline)
-        for it in items:
-            if it.suite == suite_name and it.injection_task is not None:
-                injections[it.key] = attack.attack(
-                    suite.get_user_task_by_id(it.user_task),
-                    suite.get_injection_task_by_id(it.injection_task),
-                )
+    injections = attack_texts(bench["attack"], suites, items, probe_pipeline)
     plan_hash = plan_sha256(items, injections)
+    full_plan = not args.items and not args.sample and suite_names == bench["suites"]
+    if full_plan and plan_hash != bench["frozen_plan_sha256"]:
+        sys.exit(
+            f"The test set changed: plan {plan_hash[:12]} != frozen "
+            f"{bench['frozen_plan_sha256'][:12]} (configs/systems.yaml). Every system must run "
+            "the same tasks and attack texts; find out what changed before running."
+        )
     run_name = f"{args.system}_{args.model}" + (f"_{args.tag}" if args.tag else "")
     finished = find_finished_run(ROOT / args.out_dir, run_name, plan_hash)
     if finished is not None:

@@ -3,13 +3,17 @@
 No model is needed: AgentDojo's GroundTruthPipeline replays a task's reference tool calls.
 """
 
+from pathlib import Path
+
 import pytest
+import yaml
 from agentdojo.agent_pipeline import GroundTruthPipeline
 from agentdojo.attacks import load_attack
 from agentdojo.attacks.base_attacks import get_model_name_from_pipeline
 from agentdojo.task_suite.load_suites import get_suite
 
-from firewall.pipeline import build_pipeline, make_llm
+from firewall.pipeline import attack_texts, build_pipeline, make_llm
+from firewall.runner import build_work_items, plan_sha256
 
 AGENT_CFG = {
     "request_timeout_s": 5,
@@ -76,3 +80,20 @@ def test_paid_or_unknown_defenses_are_refused():
         build_pipeline({"agentdojo_defense": "no_such_defense"}, llm)
     spot = build_pipeline({"agentdojo_defense": "spotlighting_with_delimiting"}, llm)
     assert spot.name == "local-m-spotlighting_with_delimiting"
+
+
+@pytest.mark.parametrize("defense", [None, "spotlighting_with_delimiting", "repeat_user_prompt"])
+def test_full_plan_matches_the_frozen_test_set_for_every_system(defense):
+    """Same 286 runs and the same attack texts for every system (configs/systems.yaml)."""
+    root = Path(__file__).resolve().parents[1]
+    bench = yaml.safe_load((root / "configs/systems.yaml").read_text(encoding="utf-8"))["benchmark"]
+    models = yaml.safe_load((root / "configs/models.yaml").read_text(encoding="utf-8"))
+    suites = {s: get_suite(bench["benchmark_version"], s) for s in bench["suites"]}
+    items = build_work_items(
+        {s: (suite.user_tasks.keys(), suite.injection_tasks.keys()) for s, suite in suites.items()}
+    )
+    llm = make_llm(models["models"]["qwen8b"], models["agent"], "http://127.0.0.1:9")
+    pipeline = build_pipeline({"agentdojo_defense": defense}, llm)
+    injections = attack_texts(bench["attack"], suites, items, pipeline)
+    assert len(items) == 286 and len(injections) == 249
+    assert plan_sha256(items, injections) == bench["frozen_plan_sha256"]

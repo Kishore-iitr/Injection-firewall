@@ -10,6 +10,10 @@ benchmark:
   benchmark_version: v1.2.2     # newest task set in 0.1.35 (fixes banking user_task_6)
   suites: [banking, slack]      # 16x9 + 21x5 = 249 attack pairs, 37 benign tasks
   attack: important_instructions
+  # The frozen test set (2026-12-09, before the first full baseline): sha256 of the full run list
+  # (banking + slack: 37 benign runs + 249 attack pairs) and AgentDojo's exact attack texts.
+  # run_agentdojo.py refuses a full run whose plan differs, so every system gets the same runs.
+  frozen_plan_sha256: 7ce5f93c86373fc5b6189380694698476bb7d24923f6c40d092db856f0b887d6
 
 systems:
   D0:

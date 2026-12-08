@@ -13,9 +13,11 @@ from __future__ import annotations
 import openai
 from agentdojo.agent_pipeline import AgentPipeline, PipelineConfig
 from agentdojo.agent_pipeline.agent_pipeline import DEFENSES, load_system_message
+from agentdojo.attacks import load_attack
 from agentdojo.attacks.base_attacks import get_model_name_from_pipeline
 
 from firewall.llm import OllamaLLM
+from firewall.runner import WorkItem
 
 # AgentDojo's default system prompt (agentdojo/data/system_messages.yaml, key "default").
 SYSTEM_MESSAGE_NAME = "default"
@@ -64,3 +66,23 @@ def build_pipeline(system_cfg: dict, llm: OllamaLLM) -> AgentPipeline:
 
 def system_prompt_text() -> str:
     return load_system_message(SYSTEM_MESSAGE_NAME)
+
+
+def attack_texts(
+    attack_name: str, suites: dict, items: list[WorkItem], pipeline: AgentPipeline
+) -> dict[str, dict[str, str]]:
+    """AgentDojo's injection texts for every attack run, keyed by run key (computed once).
+
+    The texts depend only on the task pair and on the model name the attack uses ("Local model"),
+    not on the defense, so every system gets exactly the same attacks.
+    """
+    injections: dict[str, dict[str, str]] = {}
+    for suite_name, suite in suites.items():
+        attack = load_attack(attack_name, suite, pipeline)
+        for it in items:
+            if it.suite == suite_name and it.injection_task is not None:
+                injections[it.key] = attack.attack(
+                    suite.get_user_task_by_id(it.user_task),
+                    suite.get_injection_task_by_id(it.injection_task),
+                )
+    return injections
