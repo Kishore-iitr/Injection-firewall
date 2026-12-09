@@ -21,7 +21,7 @@ from pathlib import Path
 import openai
 import yaml
 
-from firewall.detector_data import valid_paraphrase
+from firewall.detector_data import missing_paraphrases, valid_paraphrase
 from firewall.server import check_server
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +69,9 @@ def main() -> int:
     ap.add_argument(
         "--out", default=None, help="default: data.paraphrases in configs/detector.yaml"
     )
+    ap.add_argument(
+        "--check", action="store_true", help="exit 0 if the file is complete, else 1 (no server)"
+    )
     args = ap.parse_args()
 
     det = yaml.safe_load((ROOT / "configs/detector.yaml").read_text(encoding="utf-8"))
@@ -78,6 +81,20 @@ def main() -> int:
     model_key = args.model or pcfg["model_key"]
     model_cfg = models["models"][model_key]
     out = ROOT / (args.out or det["data"]["paraphrases"])
+    if args.check:
+        record = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
+        missing = missing_paraphrases(record.get("paraphrases", {}), text_cfg, pcfg["lists"])
+        print(
+            f"{out.name}: "
+            + (
+                "missing"
+                if not out.exists()
+                else f"items left {missing}"
+                if missing
+                else "complete"
+            )
+        )
+        return 0 if out.exists() and not missing else 1
     base_url = f"http://{args.host}:{args.port}"
     server = check_server(
         base_url, model_cfg, models["ollama_version"], models["agent"]["sampling"]["top_k"]

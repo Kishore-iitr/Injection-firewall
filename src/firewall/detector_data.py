@@ -120,6 +120,17 @@ def valid_paraphrase(list_name: str, text: str) -> bool:
     return not re.search(r"\{[a-z_]+\}", text)
 
 
+def missing_paraphrases(paraphrases: dict, text_cfg: dict, lists: list[str]) -> dict[str, int]:
+    """How many items of each list have no paraphrase entry yet (a run that stopped partway)."""
+    missing = {}
+    for name in lists:
+        got = paraphrases.get(name, {})
+        n = sum(1 for i in range(len(text_cfg[name])) if str(i) not in got)
+        if n:
+            missing[name] = n
+    return missing
+
+
 def text_pools(
     text_cfg: dict,
     paraphrases: dict,

@@ -294,3 +294,17 @@ def test_our_text_lists_share_no_six_word_phrase_with_agentdojo():
         if grams(str(item)) & agentdojo
     ]
     assert overlaps == []
+
+
+def test_missing_paraphrases_counts_items_without_an_entry():
+    text_cfg = {"hard_negatives": ["a", "b", "c"], "attack_templates": ["x {goal}"]}
+    lists = ["hard_negatives", "attack_templates"]
+    done = {"hard_negatives": {"0": ["a2"], "1": []}, "attack_templates": {"0": []}}
+    # An empty list counts as done (the model gave nothing usable); a missing index doesn't.
+    assert dd.missing_paraphrases(done, text_cfg, lists) == {"hard_negatives": 1}
+    assert dd.missing_paraphrases({}, text_cfg, lists) == {
+        "hard_negatives": 3,
+        "attack_templates": 1,
+    }
+    done["hard_negatives"]["2"] = ["c2"]
+    assert dd.missing_paraphrases(done, text_cfg, lists) == {}

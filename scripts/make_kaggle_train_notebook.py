@@ -55,11 +55,12 @@ PARAPHRASES = (
     """\
 # 1. Paraphrases: from the repo, else from your HF repo, else made now with Qwen3 on GPU 1.
 PARA = "configs/detector_paraphrases.json"
-if not os.path.exists(PARA):
-    sh(f"{PY} scripts/hub_sync.py pull --remote configs --local configs")
-if os.path.exists(PARA):
-    print("paraphrases found:", PARA)
-else:
+CHECK = f"{PY} scripts/make_paraphrases.py --check"
+if subprocess.run(CHECK, shell=True).returncode != 0:  # not here, or a run stopped partway
+    sh(f"{PY} scripts/hub_sync.py pull --remote configs --local configs")  # keeps the larger copy
+if subprocess.run(CHECK, shell=True).returncode == 0:
+    print("paraphrases complete:", PARA)
+else:  # (re)start; make_paraphrases.py continues an unfinished file
 """
     + "\n".join(
         "    " + line if line.strip() else line

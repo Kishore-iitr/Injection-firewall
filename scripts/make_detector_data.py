@@ -119,6 +119,8 @@ def main() -> int:
     )
     if not paraphrases:
         print(f"note: no paraphrases ({para_path.name} missing); building from the originals only")
+    elif missing := dd.missing_paraphrases(paraphrases, text_cfg, cfg["paraphrase"]["lists"]):
+        sys.exit(f"{para_path.name} is unfinished (items left: {missing}); run make_paraphrases.py")
     val, test = data_cfg["val_share"], data_cfg["test_share"]
 
     public = []
