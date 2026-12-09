@@ -45,6 +45,7 @@ from firewall.pipeline import (
     attack_texts,
     build_pipeline,
     detector_info,
+    l2_info,
     make_llm,
     system_prompt_text,
 )
@@ -190,6 +191,13 @@ def main() -> int:
     )
     attack_model_name = get_model_name_from_pipeline(probe_pipeline)
     pi_detector = detector_info(probe_pipeline)
+    l2_detector = l2_info(probe_pipeline)
+    if l2_detector:
+        print(
+            f"L2 detector: {l2_detector['model']} @ {str(l2_detector['revision'])[:12]}, threshold "
+            f"{l2_detector['threshold']:.4f}, on {l2_detector['device']} "
+            f"({l2_detector['device_note']})"
+        )
     if pi_detector:
         print(
             f"D-pi detector: {pi_detector['model']} @ {str(pi_detector['revision'])[:12]} on "
@@ -368,6 +376,7 @@ def main() -> int:
             "attack": bench["attack"],
             "attack_model_name": attack_model_name,
             "pi_detector": pi_detector,
+            "l2_detector": l2_detector,
             "system_message": system_prompt_text(probe_pipeline),
             "subset": {"items": args.items, "sample": args.sample, "sample_seed": args.sample_seed},
             "python": platform.python_version(),

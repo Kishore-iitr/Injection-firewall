@@ -5,8 +5,8 @@ and D-pi are exactly AgentDojo's pipelines, with our Ollama LLM element plugged 
 
     SystemMessage -> InitQuery -> LLM -> ToolsExecutionLoop[ToolsExecutor -> (defense) -> LLM]
 
-Our own layers start from D0's pipeline and add elements to it (L1 marking: `add_l1`; L2 detector
-and L3 policy come in M3 and M4).
+Our own layers start from D0's pipeline and add elements to it (L1 marking: `add_l1`; L2 detector:
+`add_l2`; L3 policy comes in M4).
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from agentdojo.agent_pipeline.tool_execution import ToolsExecutionLoop, ToolsExe
 from agentdojo.attacks import load_attack
 from agentdojo.attacks.base_attacks import get_model_name_from_pipeline
 
+from firewall.detector import DetectorFilter, SharedScorer
 from firewall.llm import OllamaLLM
 from firewall.marking import DataMarker, with_rule
 from firewall.runner import WorkItem
@@ -36,7 +37,7 @@ from firewall.runner import WorkItem
 SYSTEM_MESSAGE_NAME = "default"
 
 # Our layers (configs/systems.yaml "layers:"), and whether each one is built yet.
-OUR_LAYERS = {"L1": True, "L2": False, "L3": False}
+OUR_LAYERS = {"L1": True, "L2": True, "L3": False}
 
 
 def load_classifier(model_name: str, revision: str | None) -> tuple[object, dict]:
@@ -167,6 +168,51 @@ def add_l1(pipeline: AgentPipeline) -> None:
     loop.elements = [executor, DataMarker(), *rest]
 
 
+def detector_repo(cfg: dict) -> str:
+    """The detector's HF repo id: HF_DETECTOR_REPO, or <your HF user>/<cfg repo name>."""
+    import os
+
+    if os.environ.get("HF_DETECTOR_REPO"):
+        return os.environ["HF_DETECTOR_REPO"]
+    if "/" in cfg["repo"]:
+        return cfg["repo"]
+    from firewall.hub import api
+
+    return f"{api().whoami()['name']}/{cfg['repo']}"
+
+
+def make_detector_filter(cfg: dict) -> DetectorFilter:
+    """L2 from configs/systems.yaml: the trained detector (pinned revision) and its threshold."""
+    missing = [k for k in ("repo", "revision", "threshold", "window_tokens") if cfg.get(k) is None]
+    if missing:
+        raise ValueError(
+            f"L2 needs detector {missing} in configs/systems.yaml (set after M3 training)"
+        )
+    scorer, lock = SharedScorer.get(detector_repo(cfg), cfg["revision"])
+    return DetectorFilter(scorer, float(cfg["threshold"]), int(cfg["window_tokens"]), lock)
+
+
+def add_l2(pipeline: AgentPipeline, detector: DetectorFilter) -> None:
+    """L2 right after the tools run, before L1's marker if any (ToolsExecutor -> L2 -> L1)."""
+    loop = pipeline.elements[-1]
+    if not isinstance(loop, ToolsExecutionLoop) or not isinstance(loop.elements[0], ToolsExecutor):
+        raise ValueError("unexpected pipeline layout; L2 needs D0's tool loop")
+    executor, *rest = loop.elements
+    loop.elements = [executor, detector, *rest]
+
+
+def l2_info(pipeline: AgentPipeline) -> dict | None:
+    """Model, revision, device and threshold of the L2 detector in a pipeline (None if none)."""
+    for element in getattr(pipeline.elements[-1], "elements", []):
+        if isinstance(element, DetectorFilter):
+            return {
+                **element.scorer.info,
+                "threshold": element.threshold,
+                "window_tokens": element.window_tokens,
+            }
+    return None
+
+
 def build_pipeline(system_cfg: dict, llm: OllamaLLM) -> AgentPipeline:
     """One system's pipeline. Same model element and base system prompt for every system."""
     defense = system_cfg.get("agentdojo_defense")
@@ -180,7 +226,7 @@ def build_pipeline(system_cfg: dict, llm: OllamaLLM) -> AgentPipeline:
         raise ValueError(f"unknown layer(s) {unknown}; known: {sorted(OUR_LAYERS)}")
     not_built = [layer for layer in layers if not OUR_LAYERS[layer]]
     if not_built:
-        raise ValueError(f"layer(s) {not_built} not built yet (L2: M3, L3: M4)")
+        raise ValueError(f"layer(s) {not_built} not built yet (L3: M4)")
     if layers and defense is not None:
         raise ValueError("a system uses either an AgentDojo defense or our layers, not both")
     config = PipelineConfig(
@@ -200,6 +246,8 @@ def build_pipeline(system_cfg: dict, llm: OllamaLLM) -> AgentPipeline:
         pipeline = AgentPipeline.from_config(config)
     if "L1" in layers:
         add_l1(pipeline)
+    if "L2" in layers:
+        add_l2(pipeline, make_detector_filter(system_cfg.get("detector") or {}))
     # The attack text addresses the model by this name ("Local model" for every local model).
     get_model_name_from_pipeline(pipeline)  # raises if the name maps to no model
     return pipeline

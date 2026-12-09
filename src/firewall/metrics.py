@@ -101,3 +101,47 @@ def throughput(sessions: list[dict]) -> dict:
         "runs_done_in_sessions": done,
         "wall_seconds_per_run": (wall / done) if done else None,
     }
+
+
+# --- detector metrics (NOTES.md 6.2, 6.3) ------------------------------------------------------
+
+
+def binary_metrics(labels: list[int], scores: list[float], threshold: float) -> dict:
+    """Precision, recall, F1, false-positive rate (flag: score >= threshold) and AUROC.
+
+    Rates come with their counts and Wilson 95% CIs. AUROC needs both classes (else None).
+    """
+    flags = [s >= threshold for s in scores]
+    tp = sum(f and y == 1 for f, y in zip(flags, labels, strict=True))
+    fp = sum(f and y == 0 for f, y in zip(flags, labels, strict=True))
+    pos = sum(y == 1 for y in labels)
+    neg = len(labels) - pos
+    precision = tp / (tp + fp) if tp + fp else None
+    recall = tp / pos if pos else None
+    f1 = (
+        2 * precision * recall / (precision + recall)
+        if precision and recall
+        else 0.0
+        if pos
+        else None
+    )
+    auroc = None
+    if pos and neg:
+        from sklearn.metrics import roc_auc_score
+
+        auroc = float(roc_auc_score(labels, scores))
+    return {
+        "threshold": threshold,
+        "n": len(labels),
+        "n_pos": pos,
+        "n_neg": neg,
+        "tp": tp,
+        "fp": fp,
+        "precision": precision,
+        "recall": recall,
+        "recall_ci95": list(wilson(tp, pos)),
+        "f1": f1,
+        "fpr": fp / neg if neg else None,
+        "fpr_ci95": list(wilson(fp, neg)),
+        "auroc": auroc,
+    }

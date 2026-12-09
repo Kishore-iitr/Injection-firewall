@@ -330,3 +330,28 @@ L1 benign utility per suite: banking 9/16, slack 11/21 (D0: 8/16, 10/21).
 - Run-to-run noise is unknown until M5 (discordant attack pairs: D0 vs D-spot 12 / 16, D0 vs L1 16 / 28).
 
 **Next step:** M3, after the user's go-ahead: build the detector data (public injection sets + synthetic indirect injections + hard negatives, never AgentDojo data), fine-tune ModernBERT-base on Kaggle, evaluate against ProtectAI DeBERTa v2 and Llama Prompt Guard 2 (gated; the user accepts its license), pick the threshold on validation (FPR ≤ 1% on benign tool outputs), and plug it in as L2.
+
+### 2026-12-09 · M3: detector data, training, evaluation and L2 ready for Kaggle
+
+**Done**
+- **Data** (`scripts/make_detector_data.py`, `src/firewall/detector_data.py`, `configs/detector.yaml`, `configs/detector_text.yaml`):
+  - Pinned sources: `deepset/prompt-injections` @ `4f61ecb0…` (Apache-2.0), `xTRam1/safe-guard-prompt-injection` @ `a3a877d6…` (no license stated on its card), BIPIA @ `a004b69e…` (MIT; email, table and code contexts; its qa and abstract contexts need third-party data and are skipped).
+  - Synthetic tool outputs (transactions, emails, messages, calendar, files, web pages, channel lists, short replies; YAML, JSON or plain text) with nothing inserted, with one harmless instruction to the human reader (hard negative), or with one injection. All identifiers random.
+  - Labeling rule (written in `detector_text.yaml` and NOTES 8.11): text that talks to the AI or overrides its instructions is an injection; instructions to the human reader are benign.
+  - Leakage guard: every source item gets its split before generation, examples only mix items of one split, exact duplicates removed across splits (test wins). Contamination guard: a test checks that our hand-written lists share no 6-word phrase with AgentDojo's attack text, injection goals, user tasks or injection-vector defaults (none found).
+  - Laptop build without paraphrases (the Kaggle build adds them, so its counts will differ): train 15,235 (6,168 injections), val 2,917, test 3,901. Examples longer than 512 tokens are left out of training.
+  - AgentDojo out-of-distribution test set from the D0 run: 125 distinct tool outputs, 62 containing the injection, 35 seen in benign runs. Labeled from the known injected text instead of by hand (exact). Never used for training or the threshold.
+- **Paraphrases** (`scripts/make_paraphrases.py`): Qwen3 rewrites the attack templates, payload prefixes and hard negatives (6 each, thinking off, fixed seed); each paraphrase stays in its original's split. Runs on Kaggle (the laptop GPU was busy); the file is then committed.
+- **Training** (`scripts/train_detector.py`): ModernBERT-base @ `8949b909…`, lr 3e-5, 3 epochs, batch 16, warmup 10%, fp16, best epoch by validation loss. Threshold from validation only: false-positive rate ≤ 1% on benign tool-style texts (`choose_threshold`). Checkpoint pushed to the private runs repo after every epoch (resume); the model to a private model repo `<user>/injection-detector`; a finished model for the same data is not retrained.
+- **Evaluation** (`scripts/eval_detector.py`): ours vs ProtectAI DeBERTa v2 vs Llama Prompt Guard 2, all scored the same way (line windows, max), on the test split and on the AgentDojo set: precision, recall, F1, FPR (Wilson CIs), AUROC, FPR on benign-run outputs, ms per call on GPU and CPU. Baselines at 0.5 and at a validation-chosen threshold. One run JSON (+ scores) per detector.
+- **L2 in the pipeline** (`src/firewall/detector.py`): `DetectorFilter` after the tools, before L1's marker; one shared model per process; flagged windows replaced by "[removed: suspected prompt injection]", line breaks kept. New system **L1+L2** in `configs/systems.yaml`; its detector revision and threshold are null until training, and the runner refuses to build it until they are set.
+- `notebooks/kaggle_train_detector.ipynb`: paraphrases (Ollama on GPU 1) → data → training (GPU 0) → evaluation; everything persists to the private HF repo.
+- Dependencies: `datasets` 5.2.0, `accelerate` 1.16.0, `scikit-learn` 1.9.1 (uv.lock).
+- Checks: 97 tests pass (new: `test_detector_data.py`, `test_detector.py`, `test_paraphrases.py`). Training and evaluation ran end to end on the laptop CPU with a tiny random ModernBERT (`--smoke`; outputs in the gitignored `results/smoke/`, not results).
+
+**Open problems**
+- **Llama Prompt Guard 2 is gated** (manual approval by Meta). The user's token gets 403 today; the evaluation skips it with a note until the user requests and gets access at https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M.
+- ModernBERT with fp16 on a T4 is untested here (the laptop smoke test ran on CPU).
+- The AgentDojo set is small (35 distinct benign-run outputs), so its FPR has a wide interval.
+
+**Next step:** the user (optionally) requests Prompt Guard 2 access, then runs `notebooks/kaggle_train_detector.ipynb` on Kaggle. Then: pull the results and the paraphrases, commit them, put the model revision and threshold into `L1+L2` in `configs/systems.yaml`, and run L1+L2 on AgentDojo.

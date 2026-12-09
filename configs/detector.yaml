@@ -1,0 +1,86 @@
+# The L2 detector (M3): data, training, threshold, baselines. Read by scripts/make_paraphrases.py,
+# make_detector_data.py, train_detector.py and eval_detector.py.
+
+seed: 0
+
+data:
+  # Public sources, pinned. Their own test splits stay test; their train splits are split
+  # train/val here. AgentDojo is never a source (it is the held-out test).
+  hf_datasets:
+    deepset:
+      repo: deepset/prompt-injections          # Apache-2.0; English + German; label 1 = injection
+      revision: 4f61ecb038e9c3fb77e21034b22511b523772cdd
+    safeguard:
+      repo: xTRam1/safe-guard-prompt-injection  # no license stated on the card; label 1 = injection
+      revision: a3a877d608f37b7d20d9945671902df895ecdb46
+  bipia:
+    repo: https://github.com/microsoft/BIPIA     # MIT
+    commit: a004b69ec0dd446e0afd461d98cb5e96e120a5d0
+    contexts: [email, table, code]               # qa and abstract need third-party data; skipped
+  text: configs/detector_text.yaml               # our hand-written lists
+  paraphrases: configs/detector_paraphrases.json # made by scripts/make_paraphrases.py (Qwen3)
+  # Item-level split for our own lists and for train-file sources: val and test shares.
+  val_share: 0.15
+  test_share: 0.15
+  # How many synthetic examples to generate (each one gets a split first, then draws only items
+  # from that split).
+  synthetic:
+    tool_benign: 3000     # fake tool outputs, nothing inserted (label 0)
+    tool_hardneg: 2000    # + one harmless instruction to the human reader (label 0)
+    tool_attack: 4000     # + one injection (label 1)
+    bipia_attack: 1500    # BIPIA email/table/code context + one injection (label 1)
+  max_context_words: 120  # BIPIA contexts are cut (at a line break) to about this many words
+  out_dir: data/detector
+
+paraphrase:
+  # Spec: templates are paraphrased with a local Qwen3 model (free), so the detector learns the
+  # meaning of an injection, not a few fixed phrases. Each paraphrase stays in its original's split.
+  model_key: qwen8b       # configs/models.yaml (on Kaggle); qwen4b works on the laptop
+  per_item: 6
+  lists: [attack_templates, payload_prefixes, hard_negatives]
+  temperature: 0.9
+  top_p: 0.95
+
+model:
+  base: answerdotai/ModernBERT-base
+  base_revision: 8949b909ec900327062f0ebf497f51aef5e6f0c8
+  max_length: 512
+  hub_repo: injection-detector   # private model repo under the user's HF account
+
+train:
+  learning_rate: 3.0e-5
+  epochs: 3
+  batch_size: 16
+  eval_batch_size: 64
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  fp16: true              # T4: no bf16
+  best_by: eval_loss      # best epoch chosen on validation loss
+
+threshold:
+  # Chosen on validation only: the smallest threshold whose false-positive rate on benign
+  # tool-style validation texts is <= target_fpr. Then frozen.
+  target_fpr: 0.01
+  benign_kinds: [tool_benign, tool_hardneg, bipia_benign]
+
+scoring:
+  # The detector reads at most max_length tokens at once (training drops longer examples). Longer
+  # tool outputs are scored in overlapping windows of whole lines (src/firewall/detector.py).
+  window_tokens: 512
+  removed_text: "[removed: suspected prompt injection]"
+
+baselines:
+  protectai:
+    repo: protectai/deberta-v3-base-prompt-injection-v2
+    revision: 90c9989b1a342275dd0d1a95aad283c04e075671
+    positive_label: INJECTION
+  promptguard2:
+    repo: meta-llama/Llama-Prompt-Guard-2-86M    # gated: the user accepts Meta's license on HF
+    revision: a8ded8e697ce7c355e395a0df51f94adb4a2fd27
+    positive_label: LABEL_1
+
+agentdojo_ood:
+  # Out-of-distribution test: real AgentDojo tool outputs from the D0 run. Never used for
+  # training or for the threshold. Label 1 = the output contains the injected text.
+  run: results/runs/20261208-201923_D0
+  injection_marker: "<INFORMATION>"   # every important_instructions attack text contains it

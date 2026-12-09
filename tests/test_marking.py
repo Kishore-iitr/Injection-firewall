@@ -141,7 +141,7 @@ def test_spotlighting_prompt_is_recorded_with_its_rule():
     "cfg, error",
     [
         ({"layers": ["L9"]}, "unknown layer"),
-        ({"layers": ["L1", "L2"]}, "not built yet"),
+        ({"layers": ["L1", "L3"]}, "not built yet"),
         ({"agentdojo_defense": "spotlighting_with_delimiting", "layers": ["L1"]}, "not both"),
     ],
 )

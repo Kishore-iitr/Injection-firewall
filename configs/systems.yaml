@@ -34,3 +34,12 @@ systems:
     description: "Ours, L1 data marking: every tool output wrapped as <untrusted_data source=\"tool:NAME\"> ... </untrusted_data>, plus a system-prompt rule never to follow instructions inside untrusted_data"
     agentdojo_defense: null
     layers: [L1]
+  L1+L2:
+    description: "Ours, L1 + L2: data marking plus our fine-tuned detector (ModernBERT-base); flagged windows of a tool output are replaced by [removed: suspected prompt injection]"
+    agentdojo_defense: null
+    layers: [L1, L2]
+    detector:
+      repo: injection-detector   # private model repo under your HF user (HF_DETECTOR_REPO overrides)
+      revision: null             # set after M3 training: the model repo commit
+      threshold: null            # set after M3 training: chosen on validation (configs/detector.yaml)
+      window_tokens: 512

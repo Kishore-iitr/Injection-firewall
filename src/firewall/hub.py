@@ -195,3 +195,41 @@ class PeriodicPush:
             self._thread.join()
         self.push_if_changed()
         return self.path.exists() and self.pushed_size == self.path.stat().st_size
+
+
+def replace_folder(local: Path, remote: str, repo_id: str, message: str = "sync") -> str:
+    """Upload a folder so that the Hub folder holds exactly its files. Returns the commit id."""
+    info = api().upload_folder(
+        folder_path=str(local),
+        path_in_repo=remote.strip("/"),
+        repo_id=repo_id,
+        commit_message=message,
+        delete_patterns=["*"],
+        ignore_patterns=["**/__pycache__/*"],
+    )
+    return info.oid
+
+
+def model_repo(name: str) -> str:
+    """HF_DETECTOR_REPO, else <your user>/<name> (a private model repo)."""
+    return os.environ.get("HF_DETECTOR_REPO") or f"{api().whoami()['name']}/{name}"
+
+
+def push_model(local: Path, repo_id: str, message: str) -> str:
+    """Create the private model repo if needed, upload the model folder; returns the commit id."""
+    a = api()
+    a.create_repo(repo_id, private=True, exist_ok=True)
+    return a.upload_folder(folder_path=str(local), repo_id=repo_id, commit_message=message).oid
+
+
+def get_file(remote: str, local: Path, repo_id: str) -> bool:
+    """Download one file from the repo to `local` (False if the repo doesn't have it)."""
+    from huggingface_hub import hf_hub_download
+
+    if remote not in set(api().list_repo_files(repo_id)):
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        got = hf_hub_download(repo_id, remote, local_dir=tmp)
+        Path(local).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(got, local)
+    return True
