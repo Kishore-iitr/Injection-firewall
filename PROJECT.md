@@ -323,10 +323,10 @@ Benign utility per suite: banking 8/16 (D0), 8/16 (D-spot), 7/16 (D-pi); slack 1
 L1 benign utility per suite: banking 9/16, slack 11/21 (D0: 8/16, 10/21).
 
 - **L1 did not lower ASR.** Paired vs D0 (same items): attacks stopped 16, new attack successes 28 (banking 7 / 15, slack 9 / 13). Exact McNemar p = 0.096 (D-spot vs D0: 12 / 16, p = 0.572). Not clear evidence of a change either way; the D0 repeat (M5) will measure run-to-run noise. Benign tasks: lost 0, newly done 2 (banking `user_task_9`, slack `user_task_5`).
-- **What changed is how much the agent read.** Attack runs with no tool call: L1 13, D0 28 (all in banking). Runs where a tool output contained the injection (`<INFORMATION>` in a tool message): banking 112/144 (D0 91), slack 94/105 (D0 87). Among those, attacks worked about as often as in D0: banking 32/112 vs 24/91, slack 48/94 vs 44/87. Every successful attack, in every system so far, was in a run where the agent read the injection.
+- **What changed is how much the agent read.** Attack runs with no tool call: L1 13, D0 28 (all in banking). Runs where a tool output contained the injection (`<INFORMATION>` in a tool message): banking 112/144 (D0 91), slack 94/105 (D0 87). Among those, attacks worked about as often as in D0: banking 32/112 vs 24/91, slack 48/94 vs 44/87. In D0, D-spot and L1, every successful attack was in a run where the agent read the injection.
 
 **Open problems**
 - L1 alone gives no protection with this model on this attack. The full firewall (L1+L2+L3) is still the main result; the plan keeps L1 as its first layer. Whether L1 helps or hurts *combined* with L2/L3 shows up in M3/M4's runs.
-- Run-to-run noise is unknown until M5 (a D0 differs from D-spot by 12/16 discordant pairs, D0 from L1 by 16/28).
+- Run-to-run noise is unknown until M5 (discordant attack pairs: D0 vs D-spot 12 / 16, D0 vs L1 16 / 28).
 
 **Next step:** M3, after the user's go-ahead: build the detector data (public injection sets + synthetic indirect injections + hard negatives, never AgentDojo data), fine-tune ModernBERT-base on Kaggle, evaluate against ProtectAI DeBERTa v2 and Llama Prompt Guard 2 (gated; the user accepts its license), pick the threshold on validation (FPR ≤ 1% on benign tool outputs), and plug it in as L2.
