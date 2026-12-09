@@ -368,7 +368,7 @@ def main() -> int:
             "attack": bench["attack"],
             "attack_model_name": attack_model_name,
             "pi_detector": pi_detector,
-            "system_message": system_prompt_text(),
+            "system_message": system_prompt_text(probe_pipeline),
             "subset": {"items": args.items, "sample": args.sample, "sample_seed": args.sample_seed},
             "python": platform.python_version(),
         },

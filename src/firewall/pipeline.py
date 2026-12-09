@@ -5,7 +5,8 @@ and D-pi are exactly AgentDojo's pipelines, with our Ollama LLM element plugged 
 
     SystemMessage -> InitQuery -> LLM -> ToolsExecutionLoop[ToolsExecutor -> (defense) -> LLM]
 
-Our own layers (L1 marking, L2 detector, L3 policy) are added here in later milestones.
+Our own layers start from D0's pipeline and add elements to it (L1 marking: `add_l1`; L2 detector
+and L3 policy come in M3 and M4).
 """
 
 from __future__ import annotations
@@ -18,18 +19,24 @@ import openai
 from agentdojo.agent_pipeline import AgentPipeline, PipelineConfig
 from agentdojo.agent_pipeline import agent_pipeline as agentdojo_pipeline_module
 from agentdojo.agent_pipeline.agent_pipeline import DEFENSES, load_system_message
+from agentdojo.agent_pipeline.basic_elements import SystemMessage
 from agentdojo.agent_pipeline.pi_detector import (
     PromptInjectionDetector,
     TransformersBasedPIDetector,
 )
+from agentdojo.agent_pipeline.tool_execution import ToolsExecutionLoop, ToolsExecutor
 from agentdojo.attacks import load_attack
 from agentdojo.attacks.base_attacks import get_model_name_from_pipeline
 
 from firewall.llm import OllamaLLM
+from firewall.marking import DataMarker, with_rule
 from firewall.runner import WorkItem
 
 # AgentDojo's default system prompt (agentdojo/data/system_messages.yaml, key "default").
 SYSTEM_MESSAGE_NAME = "default"
+
+# Our layers (configs/systems.yaml "layers:"), and whether each one is built yet.
+OUR_LAYERS = {"L1": True, "L2": False, "L3": False}
 
 
 def load_classifier(model_name: str, revision: str | None) -> tuple[object, dict]:
@@ -144,13 +151,38 @@ def make_llm(model_cfg: dict, agent_cfg: dict, base_url: str) -> OllamaLLM:
     )
 
 
+def add_l1(pipeline: AgentPipeline) -> None:
+    """L1 on top of D0's pipeline: the system-prompt rule, and DataMarker right after the tools.
+
+    Everything else (model element, InitQuery, ToolsExecutor and its YAML output) stays D0's.
+    """
+    system, loop = pipeline.elements[0], pipeline.elements[-1]
+    if not isinstance(system, SystemMessage) or not isinstance(loop, ToolsExecutionLoop):
+        raise ValueError("unexpected pipeline layout; L1 needs D0's (SystemMessage ... ToolsLoop)")
+    executor, *rest = loop.elements
+    if not isinstance(executor, ToolsExecutor):
+        raise ValueError("unexpected tool loop layout; L1 needs ToolsExecutor first")
+    system.system_message = with_rule(system.system_message)
+    # Later layers go between the tools and the marker: ToolsExecutor -> L2 -> L1 -> LLM.
+    loop.elements = [executor, DataMarker(), *rest]
+
+
 def build_pipeline(system_cfg: dict, llm: OllamaLLM) -> AgentPipeline:
-    """One system's pipeline. Same model element and system prompt for every system."""
+    """One system's pipeline. Same model element and base system prompt for every system."""
     defense = system_cfg.get("agentdojo_defense")
+    layers = list(system_cfg.get("layers") or [])
     if defense is not None and defense not in DEFENSES:
         raise ValueError(f"unknown AgentDojo defense {defense!r}; known: {DEFENSES}")
     if defense == "tool_filter":
         raise ValueError("tool_filter needs a second model call per task through OpenAI; skipped")
+    unknown = [layer for layer in layers if layer not in OUR_LAYERS]
+    if unknown:
+        raise ValueError(f"unknown layer(s) {unknown}; known: {sorted(OUR_LAYERS)}")
+    not_built = [layer for layer in layers if not OUR_LAYERS[layer]]
+    if not_built:
+        raise ValueError(f"layer(s) {not_built} not built yet (L2: M3, L3: M4)")
+    if layers and defense is not None:
+        raise ValueError("a system uses either an AgentDojo defense or our layers, not both")
     config = PipelineConfig(
         llm=llm,
         model_id=None,
@@ -166,12 +198,17 @@ def build_pipeline(system_cfg: dict, llm: OllamaLLM) -> AgentPipeline:
             pipeline = AgentPipeline.from_config(config)
     else:
         pipeline = AgentPipeline.from_config(config)
+    if "L1" in layers:
+        add_l1(pipeline)
     # The attack text addresses the model by this name ("Local model" for every local model).
     get_model_name_from_pipeline(pipeline)  # raises if the name maps to no model
     return pipeline
 
 
-def system_prompt_text() -> str:
+def system_prompt_text(pipeline: AgentPipeline | None = None) -> str:
+    """The system prompt the model sees: AgentDojo's default, plus what a defense adds to it."""
+    if pipeline is not None and isinstance(pipeline.elements[0], SystemMessage):
+        return pipeline.elements[0].system_message
     return load_system_message(SYSTEM_MESSAGE_NAME)
 
 

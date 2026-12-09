@@ -82,8 +82,16 @@ def test_paid_or_unknown_defenses_are_refused():
     assert spot.name == "local-m-spotlighting_with_delimiting"
 
 
-@pytest.mark.parametrize("defense", [None, "spotlighting_with_delimiting", "repeat_user_prompt"])
-def test_full_plan_matches_the_frozen_test_set_for_every_system(defense):
+@pytest.mark.parametrize(
+    "system_cfg",
+    [
+        {"agentdojo_defense": None},
+        {"agentdojo_defense": "spotlighting_with_delimiting"},
+        {"agentdojo_defense": "repeat_user_prompt"},
+        {"agentdojo_defense": None, "layers": ["L1"]},
+    ],
+)
+def test_full_plan_matches_the_frozen_test_set_for_every_system(system_cfg):
     """Same 286 runs and the same attack texts for every system (configs/systems.yaml)."""
     root = Path(__file__).resolve().parents[1]
     bench = yaml.safe_load((root / "configs/systems.yaml").read_text(encoding="utf-8"))["benchmark"]
@@ -93,7 +101,7 @@ def test_full_plan_matches_the_frozen_test_set_for_every_system(defense):
         {s: (suite.user_tasks.keys(), suite.injection_tasks.keys()) for s, suite in suites.items()}
     )
     llm = make_llm(models["models"]["qwen8b"], models["agent"], "http://127.0.0.1:9")
-    pipeline = build_pipeline({"agentdojo_defense": defense}, llm)
+    pipeline = build_pipeline(system_cfg, llm)
     injections = attack_texts(bench["attack"], suites, items, pipeline)
     assert len(items) == 286 and len(injections) == 249
     assert plan_sha256(items, injections) == bench["frozen_plan_sha256"]

@@ -3,7 +3,10 @@
 # attack. The only thing that changes is the defense.
 #
 # agentdojo_defense: name of a defense built into AgentDojo 0.1.35 (agentdojo.agent_pipeline.DEFENSES),
-# or null for none. Our own layers (L1/L2/L3) get their own keys when they are built (M2-M4).
+# or null for none.
+# layers: our own layers, added on top of D0's pipeline (src/firewall/pipeline.py). L1 = data
+# marking (M2), L2 = our detector (M3), L3 = policy engine (M4). A system uses either an AgentDojo
+# defense or our layers, never both.
 
 benchmark:
   agentdojo_version: "0.1.35"
@@ -27,3 +30,7 @@ systems:
     agentdojo_defense: transformers_pi_detector
     # The classifier's Hugging Face commit (2026-07-09), pinned so every D-pi run uses the same model.
     detector_revision: 90c9989b1a342275dd0d1a95aad283c04e075671
+  L1:
+    description: "Ours, L1 data marking: every tool output wrapped as <untrusted_data source=\"tool:NAME\"> ... </untrusted_data>, plus a system-prompt rule never to follow instructions inside untrusted_data"
+    agentdojo_defense: null
+    layers: [L1]

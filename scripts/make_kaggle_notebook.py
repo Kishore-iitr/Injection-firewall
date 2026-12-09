@@ -26,11 +26,12 @@ differs from `configs/models.yaml`), and runs each system in `SYSTEMS`, one afte
 the arguments in `RUN_ARGS`. The Python environment goes to `/opt/venv`, outside
 `/kaggle/working`, so the 4-5 GB of torch isn't saved with the notebook.
 
-**Default = M1:** full runs of D-spot and D-pi (D0 is done: `results/runs/20261208-201923_D0`).
-Each is banking + slack, 286 runs (37 benign + 249 attack pairs), about 15-30 minutes on 2x T4.
-The script refuses to start if the run list or attack texts differ from the frozen test set in
-`configs/systems.yaml`. D-pi loads its classifier once, on GPU 0 next to Ollama (or on the CPU if
-torch can't use the T4; the run JSON says which). The M0 pilot was
+**Default = M2:** a full run of L1, our data marking (D0, D-spot and D-pi are done; see the
+Progress log in PROJECT.md). A full run is banking + slack, 286 runs (37 benign + 249 attack
+pairs); D0's and D-spot's runs took about 12 minutes each on 2x T4, plus setup. The script refuses
+to start if the run list or attack texts differ from the frozen test set in `configs/systems.yaml`.
+D-pi loads its classifier once, on GPU 0 next to Ollama (or on the CPU if torch can't use the T4;
+the run JSON says which). The M0 pilot was
 `RUN_ARGS = "--suites banking --sample 20 --tag pilot --out-dir results/pilot"`; a repeat run of a
 system gets its own tag, e.g. `RUN_ARGS = "--tag rep"`.
 
@@ -48,7 +49,7 @@ REPO_URL = "https://github.com/Kishore-iitr/Injection-firewall.git"
 BRANCH = "main"
 OLLAMA_VERSION = "0.40.21"            # same as the laptop; the script checks it on every server
 MODEL_KEY, MODEL_TAG = "qwen8b", "qwen3:8b-q4_K_M"   # configs/models.yaml
-SYSTEMS = ["D-spot", "D-pi"]          # configs/systems.yaml; run one after another (M1)
+SYSTEMS = ["L1"]                      # configs/systems.yaml; run one after another (M2)
 RUN_ARGS = ""                          # "" = full run (frozen test set); see the intro for others
 WORKERS = 4                           # requests at once per GPU (= OLLAMA_NUM_PARALLEL)
 CONTEXT_LENGTH = 16384                # tokens per conversation (configs/models.yaml: server)
