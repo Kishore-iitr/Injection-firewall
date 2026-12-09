@@ -649,6 +649,12 @@ Where it sits in AgentDojo's pipeline: right after the tools run, before the mod
 
 The label is *also just text*. A strong, urgent attack can still convince the model. Expect a **moderate** drop in ASR at best, which is why this is the first layer, not the only one.
 
+**What we measured (M2, run `20261209-125402_L1`, same 286 runs as D0):** with Qwen3-8B, L1 did *not* lower the attack success rate. Attacks worked in 80 of 249 pairs with L1, against 68 of 249 with no defense. Benign tasks went from 18 to 20 of 37.
+
+One thing explains part of it. With the tags, the agent used its tools more (attack runs with no tool call at all: 13 with L1, 28 with no defense), so it *read* the injected text more often (206 of 249 runs, against 178). Among the runs where it read the attack, the attack worked about as often as with no defense (banking 32 of 112 vs 24 of 91; slack 48 of 94 vs 44 of 87). So the label didn't make the model resist the attack; it mostly changed how much the model looked at.
+
+Is the rise from 68 to 80 real? On the same pairs, 28 attacks worked only with L1 and 16 only without it. McNemar's test (section 6.5) gives p = 0.096: not clear evidence either way. The repeat of the D0 run (M5) will show how much two runs of the *same* system differ.
+
 ---
 
 ## 8. Layer 2: the injection detector
