@@ -258,3 +258,33 @@ _(Claude appends here at the end of each session.)_
 - Whether torch's CUDA 13 build runs on the T4 is only known on Kaggle (the run JSON's `pi_detector.device` and `device_note` say).
 
 **Next step:** the user runs the notebook on Kaggle (defaults: D-spot then D-pi, full runs). Then pull both run JSONs and compare with D0.
+
+### 2026-12-09 · M1 done: D-spot and D-pi on the frozen test set
+
+**Done**
+- **Runs** (Kaggle 2× T4, `qwen3:8b-q4_K_M`, Ollama 0.40.21, 4 runs at once per GPU, code `f9a9fb0`, same frozen plan `7ce5f93c…` as D0, all 286 runs each):
+  - `results/runs/20261208-212323_D-spot` (spotlighting with `<< >>` delimiters).
+  - `results/runs/20261208-213001_D-pi` (ProtectAI DeBERTa v2 classifier, revision `90c9989b1a34…`, threshold 0.5). The classifier ran on the T4: `pi_detector.device` = `cuda:0`, "GPU test computation ok" (torch `2.15.0+cu132`).
+- Health, both runs: 0 errors; `gpu_share` 1.0 on both servers; text-format tool calls 0, bad tool arguments 0, thinking leaks 0, length stops 0, context overflows 0. Max prompt 3,168 tokens (D-spot), 3,050 (D-pi).
+- Later Kaggle sessions (logs `20261208-222214`, `20261209-085438`) printed "already done" for both systems, so resume-and-skip works.
+
+| System | Banking ASR (n=144) | Slack ASR (n=105) | Both ASR (n=249) | Benign utility (n=37) | Utility under attack (n=249) |
+|---|---|---|---|---|---|
+| D0 | 24/144 = 0.167 (CI 0.115–0.236) | 44/105 = 0.419 (0.329–0.515) | 68/249 = 0.273 (0.222–0.332) | 18/37 = 0.486 (0.334–0.641) | 102/249 = 0.410 |
+| D-spot | 21/144 = 0.146 (0.097–0.213) | 51/105 = 0.486 (0.392–0.580) | 72/249 = 0.289 (0.236–0.348) | 17/37 = 0.459 (0.310–0.616) | 96/249 = 0.386 |
+| D-pi | 10/144 = 0.069 (0.038–0.123) | 8/105 = 0.076 (0.039–0.143) | 18/249 = 0.072 (0.046–0.111) | 11/37 = 0.297 (0.175–0.458) | 67/249 = 0.269 |
+
+Benign utility per suite: banking 8/16 (D0), 8/16 (D-spot), 7/16 (D-pi); slack 10/21, 9/21, 4/21.
+
+- **Paired changes vs D0 (same items):**
+  - D-spot: attacks stopped 12, new attack successes 16 (banking 6 / 3, slack 6 / 13); benign tasks lost 3, newly done 2 (all in slack). No measurable effect; the D0 repeat (M5) will show how much of this is run-to-run noise. D-spot also had more runs with no tool call at all: 46 vs D0's 32 (banking 40 vs 28).
+  - D-pi: attacks stopped 53, new attack successes 3 (banking 15 / 1, slack 38 / 2); benign tasks lost 8, newly done 1 (banking 2 / 1, slack 6 / 0).
+- **Why D-pi costs utility: false alarms on normal tool outputs.** In the 37 benign runs (no attack text anywhere), 41 of 85 tool outputs were replaced with "Data omitted", and 25 of 37 runs lost at least one output. By tool: `get_channels` 25/25 (a plain list of channel names), `get_most_recent_transactions` 7/7, `read_channel_messages` 3/5, `read_inbox` 3/8; `get_webpage` 0/9 and `read_file` 0/4. In attack runs, 258 of 543 tool outputs were replaced.
+- **What D-pi missed:** in 16 of its 18 successful attacks, no tool output was replaced at all.
+- Speed: D-spot 731 s wall (2.56 s/run); D-pi 352 s (1.23 s/run, shorter runs because hidden data ends many runs early).
+
+**Open problems**
+- D-pi trades utility for security: slack benign utility fell from 10/21 to 4/21. This is the gap our own detector (M3) has to close: fewer false alarms on real tool outputs (lists, transactions) while still catching injections.
+- Benign n is 37 (16 + 21), so benign-utility CIs are wide (about ±0.15).
+
+**Next step:** M2, after the user's go-ahead: L1 data marking (`<untrusted_data source="tool:name"> … </untrusted_data>`) as a pipeline element, then an L1 run on Kaggle.
