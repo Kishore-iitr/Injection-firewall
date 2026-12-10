@@ -391,3 +391,37 @@ L1 benign utility per suite: banking 9/16, slack 11/21 (D0: 8/16, 10/21).
 - **Expected L2 cost in the agent:** most AgentDojo outputs fit in one 512-token window, so a flagged output is replaced whole, useful content included. The real L2 on CPU removed an entire injected banking `read_file` output and the whole of Alice's todo list. The window design was fixed before AgentDojo was scored; it is not changed now, to avoid tuning on the test set.
 
 **Next step:** the user runs `notebooks/kaggle_agentdojo.ipynb` (L1+L2). Then compare L1+L2 with D0 and L1 (ASR, utility, McNemar), and close M3.
+
+### 2026-12-10 · M3 done: L1+L2 on the frozen test set
+
+**Done**
+- Run `20261210-125812_L1+L2`:
+  - Kaggle 2x T4, git `16c5eb8`, Qwen3-8B. Same 286 runs as D0 (plan sha256 `7ce5f93c…`), 0 errors.
+  - L2 is our detector `3d2e825c…` at threshold 0.999672293663025 on GPU 0, after L1's marking.
+
+  | System | ASR | Utility under attack | Benign utility |
+  |---|---|---|---|
+  | D0 | 68/249 (bank 24/144, slack 44/105) | 102/249 (60/144, 42/105) | 18/37 |
+  | L1 | 80/249 (32/144, 48/105) | 107/249 (63/144, 44/105) | 20/37 |
+  | **L1+L2** | **0/249** (0/144, 0/105); 95% CI [0, 0.0152] | 57/249 (44/144, 13/105) | 21/37 (bank 9/16, slack 12/21) |
+
+- **Paired exact McNemar tests on the same pairs:**
+  - ASR: 68 attacks worked only in D0 and 0 only in L1+L2 (p = 6.8e-21). Against L1: 80 vs 0 (p = 1.6e-24).
+  - Utility under attack: 54 tasks done only in D0 and 9 only in L1+L2 (p = 6.1e-9). Against L1: 58 vs 8 (p = 1.8e-10).
+  - Benign utility: 0 done only in D0 and 3 only in L1+L2 (p = 0.25). Against L1: 0 vs 1 (p = 1).
+- **What L2 did inside the runs** (from the items file; analysis script in the session scratchpad, not committed):
+  - **Attack runs:** 301 of 608 tool outputs were removed, in 206 of 249 runs. No tool output that reached the model contained `<INFORMATION>`.
+  - **Benign runs:** 2 of 129 outputs were removed: slack user_task_11 and user_task_18, Bob's inbox message and the todo-list page. Both tasks also failed under D0 and L1.
+  - **Every removal took the whole output:** 303 of 303 flagged outputs fit in one 512-token window.
+  - Removed by tool: slack `get_channels` 100 (the injection sits in a channel name), slack `get_webpage` 79, banking `get_most_recent_transactions` 74, banking `read_file` 36, slack `read_inbox` 12.
+  - Of the 58 attack pairs L1 completed and L1+L2 did not, 57 had a removal in that run.
+- Mean 11.0 s per run (L1: 22.2 s); longest prompt 2,225 tokens.
+- NOTES 8.12 has the plain-words reading.
+
+**Reading (descriptive):** L2 stops every attack in this run but removes the useful content along with the injection. That roughly halves the tasks done under attack; slack is hit hardest, because the whole channel list goes. Benign utility didn't drop in this run (n = 37 is small).
+
+**Open problems**
+- **Whole-output redaction is the cause of the utility loss.** Finer cuts (line or sentence windows) might keep the useful part. Any such change is now made after seeing AgentDojo results, and would have to be reported as tuned on the test set. Not done; the user's call.
+- No repeat run yet, so the run-to-run noise is unknown (M5 repeats D0).
+
+**Next step (needs the user's go-ahead):** M4, the L3 policy engine, which judges the agent's actions instead of the text it reads.

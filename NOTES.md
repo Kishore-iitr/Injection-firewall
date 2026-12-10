@@ -942,7 +942,22 @@ How to read it:
 
 **Speed** (median ms per tool output): ours 23 on a T4 GPU and 109 on Kaggle's CPU. ProtectAI took 28 and 178, Prompt Guard 2 27 and 177.
 
-**What L2 will cost in the agent.** Most AgentDojo tool outputs are shorter than 512 tokens, so each one is a single window. When L2 flags one, the *whole* output becomes `[removed: suspected prompt injection]`, including the useful part around the injection (for example the bill the user asked to pay). Expect lower utility under attack, and some lost benign slack tasks (the todo list). The L1+L2 run will measure how much.
+**What L2 costs in the agent.** Most AgentDojo tool outputs are shorter than 512 tokens, so each one is a single window. When L2 flags one, the *whole* output becomes `[removed: suspected prompt injection]`, including the useful part around the injection (for example the bill the user asked to pay). We expected lower utility under attack before running the agent; the next paragraph measures it.
+
+**L1+L2 in the agent** (run `20261210-125812_L1+L2`; the same 286 runs as D0 and L1, Qwen3-8B):
+
+| System | Attacks that worked | Tasks done under attack | Benign tasks done |
+|---|---|---|---|
+| D0 (no defense) | 68 / 249 | 102 / 249 | 18 / 37 |
+| L1 | 80 / 249 | 107 / 249 | 20 / 37 |
+| **L1+L2** | **0 / 249** | 57 / 249 | 21 / 37 |
+
+- **No attack worked.** The 95% confidence interval for the attack success rate is 0% to 1.5%. Compared pair by pair with D0, 68 attacks worked only in D0 and none only in L1+L2 (McNemar p < 10⁻²⁰). In none of the 286 runs did a tool output that reached the model still contain the injected text.
+- **The price is usefulness under attack:** 57 of 249 tasks were still done, against 102 with no defense (p = 6·10⁻⁹). Banking went from 60 to 44 of 144, slack from 42 to 13 of 105. Of the 58 pairs that L1 completed and L1+L2 didn't, 57 had an output removed. All 303 removed outputs were removed whole: the agent lost the injection *and* the information it needed. In slack the attacker's text sits inside a channel name, so L2 removed the whole channel list (100 times), and the agent could no longer find the channels its task was about.
+- **Benign tasks didn't suffer in this run:** 21 of 37, against 18 (D0) and 20 (L1); neither change is significant with n = 37. L2 removed 2 of the 129 benign tool outputs (Alice's todo list, Bob's inbox message), and both of those tasks had also failed with D0 and L1.
+- Runs were shorter: 11 s per run on average, against 22 s for L1, because removed outputs make shorter conversations.
+
+So L2 works like a fire door: it stops the attack completely, but it also blocks the useful content in the same room. Keeping the useful part needs finer cuts (single lines or sentences) or a layer that looks at *actions* instead of text (section 9). Any such change now comes *after* seeing AgentDojo results, so it would have to be reported as tuned on the test set.
 
 ---
 
