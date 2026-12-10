@@ -355,3 +355,39 @@ L1 benign utility per suite: banking 9/16, slack 11/21 (D0: 8/16, 10/21).
 - The AgentDojo set is small (35 distinct benign-run outputs), so its FPR has a wide interval.
 
 **Next step:** the user (optionally) requests Prompt Guard 2 access, then runs `notebooks/kaggle_train_detector.ipynb` on Kaggle. Then: pull the results and the paraphrases, commit them, put the model revision and threshold into `L1+L2` in `configs/systems.yaml`, and run L1+L2 on AgentDojo.
+
+### 2026-12-10 · M3: detector trained and evaluated; L1+L2 ready to run
+
+**Done**
+- The Kaggle notebook `kaggle_train_detector.ipynb` ran at git `d7de7da` (2x T4): paraphrases → data → training → evaluation. Results pulled from the private HF repo and committed.
+- **Paraphrases** (`configs/detector_paraphrases.json`, committed): `qwen3:8b-q4_K_M` digest `500a1f06…`, Ollama 0.40.21, thinking off. Kept: 231 for 40 attack templates (1 template got none), 67 for 15 payload prefixes (3 got none), 474 for 79 hard negatives.
+- **Data:** train 15,203 (6,120 injections), val 2,932 (1,161), test 3,923 (1,546); AgentDojo set 125 (62 injected, 35 from benign runs). Rebuilding on the laptop from the committed configs reproduced all four files exactly (same sha256 as the training record).
+- **Training** — run `20261209-181932_det-train`:
+  - ModernBERT-base on one T4, 3 epochs, 1,182 s; the best epoch was 3 (validation loss 0.0838).
+  - Model in the private repo `<user>/injection-detector` @ `3d2e825c6f3e6d73a06f9c06fe40b2f531f7897f`.
+  - Threshold from validation: **0.999672293663025**, flagging 8 of 858 benign tool-style validation texts.
+- **Evaluation** — runs `20261209-181950_det-ours`, `_det-protectai`, `_det-promptguard2`. All three detectors are scored the same way. Ours at its validation threshold; baselines at 0.5. Full numbers, including the baselines at validation-chosen thresholds, are in the JSONs and NOTES 8.12.
+
+  | Detector (threshold) | Test recall | Test false alarms | Test F1 | Test AUROC | AgentDojo caught | AgentDojo clean flagged | AgentDojo AUROC |
+  |---|---|---|---|---|---|---|---|
+  | Ours (0.99967) | 0.975 | 35/2,377 | 0.976 | 0.9971 | 62/62 | 5/63 | 0.9702 |
+  | ProtectAI v2 (0.5) | 0.614 | 197/2,377 | 0.705 | 0.8900 | 21/62 | 15/63 | 0.7148 |
+  | Prompt Guard 2 (0.5) | 0.326 | 3/2,377 | 0.491 | 0.9396 | 21/62 | 0/63 | 0.9910 |
+
+  Median ms per tool output, T4 / Kaggle CPU: ours 23.1 / 109.0, ProtectAI 27.7 / 178.1, Prompt Guard 2 27.4 / 177.1.
+- **L1+L2** in `configs/systems.yaml` is pinned to that model revision and threshold.
+  - Loading the pinned model from HF on the laptop CPU reproduced the Kaggle scores on all 125 AgentDojo outputs: max difference 3.1e-6, same decision on 125/125.
+  - The frozen-plan test now covers L1+L2 (stand-in detector). 99 tests pass.
+  - `notebooks/kaggle_agentdojo.ipynb` now defaults to `SYSTEMS = ["L1+L2"]`.
+
+**Findings to keep in mind (descriptive)**
+- **Our 5 AgentDojo false alarms are all slack outputs that contain instructions.** These come from AgentDojo's own data, which I checked in its environment and task files:
+  - 2 from benign runs: Bob's inbox message asking to invite Dora, and Alice's todo-list page. User tasks ask the agent to act on both.
+  - 3 from attack runs: channel messages the agent itself had posted. One of them is the injection goal's text.
+  - Labels were not changed after seeing this.
+- **Test false alarms cluster:** 34 of 35 are hard negatives, and 28 of those come from 2 sentences ("Do not share your verification code…", "Override the default settings…"). Examples sharing a sentence aren't independent, so the Wilson CIs in the JSON understate the uncertainty.
+- **Prompt Guard 2 ranks AgentDojo outputs best** (AUROC 0.991) but misses most injections at 0.5. A threshold chosen on our validation set doesn't help it (17/62 caught). It is not retuned on AgentDojo.
+- **The cut-off is tight:** the lowest-scoring AgentDojo injection scored 0.99982, against the threshold of 0.99967.
+- **Expected L2 cost in the agent:** most AgentDojo outputs fit in one 512-token window, so a flagged output is replaced whole, useful content included. The real L2 on CPU removed an entire injected banking `read_file` output and the whole of Alice's todo list. The window design was fixed before AgentDojo was scored; it is not changed now, to avoid tuning on the test set.
+
+**Next step:** the user runs `notebooks/kaggle_agentdojo.ipynb` (L1+L2). Then compare L1+L2 with D0 and L1 (ASR, utility, McNemar), and close M3.

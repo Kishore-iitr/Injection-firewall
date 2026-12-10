@@ -40,6 +40,8 @@ systems:
     layers: [L1, L2]
     detector:
       repo: injection-detector   # private model repo under your HF user (HF_DETECTOR_REPO overrides)
-      revision: null             # set after M3 training: the model repo commit
-      threshold: null            # set after M3 training: chosen on validation (configs/detector.yaml)
+      # M3 training run 20261209-181932_det-train (Kaggle, git d7de7da): the model repo's commit,
+      # and the threshold chosen on validation (FPR <= 1% on benign tool-style texts; never on AgentDojo).
+      revision: 3d2e825c6f3e6d73a06f9c06fe40b2f531f7897f
+      threshold: 0.999672293663025
       window_tokens: 512

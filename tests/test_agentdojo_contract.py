@@ -3,7 +3,9 @@
 No model is needed: AgentDojo's GroundTruthPipeline replays a task's reference tool calls.
 """
 
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -12,6 +14,7 @@ from agentdojo.attacks import load_attack
 from agentdojo.attacks.base_attacks import get_model_name_from_pipeline
 from agentdojo.task_suite.load_suites import get_suite
 
+from firewall.detector import SharedScorer
 from firewall.pipeline import attack_texts, build_pipeline, make_llm
 from firewall.runner import build_work_items, plan_sha256
 
@@ -89,11 +92,20 @@ def test_paid_or_unknown_defenses_are_refused():
         {"agentdojo_defense": "spotlighting_with_delimiting"},
         {"agentdojo_defense": "repeat_user_prompt"},
         {"agentdojo_defense": None, "layers": ["L1"]},
+        "L1+L2",  # from configs/systems.yaml, with a stand-in for the trained detector
     ],
 )
-def test_full_plan_matches_the_frozen_test_set_for_every_system(system_cfg):
+def test_full_plan_matches_the_frozen_test_set_for_every_system(system_cfg, monkeypatch):
     """Same 286 runs and the same attack texts for every system (configs/systems.yaml)."""
     root = Path(__file__).resolve().parents[1]
+    if isinstance(system_cfg, str):
+        systems = yaml.safe_load((root / "configs/systems.yaml").read_text(encoding="utf-8"))
+        system_cfg = systems["systems"][system_cfg]
+        stand_in = (SimpleNamespace(info={"model": "stand-in"}), threading.Lock())
+        monkeypatch.setattr(
+            SharedScorer, "get", classmethod(lambda cls, m, r, token=None: stand_in)
+        )
+        monkeypatch.setenv("HF_DETECTOR_REPO", "me/injection-detector")  # no HF call for whoami
     bench = yaml.safe_load((root / "configs/systems.yaml").read_text(encoding="utf-8"))["benchmark"]
     models = yaml.safe_load((root / "configs/models.yaml").read_text(encoding="utf-8"))
     suites = {s: get_suite(bench["benchmark_version"], s) for s in bench["suites"]}

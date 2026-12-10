@@ -1,0 +1,157 @@
+{
+  "run_id": "20261209-181932_det-train",
+  "system_id": "det-train",
+  "description": "L2 detector training: answerdotai/ModernBERT-base fine-tuned for injection vs benign; threshold chosen on validation",
+  "config": {
+    "base_model": "answerdotai/ModernBERT-base",
+    "base_revision": "8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "data_sha256": {
+      "train.jsonl": "3c9e859b71abb5bd4c9dd301f90321fc68aefdca0625cfa07cbf93962041f00f",
+      "val.jsonl": "f536964658c129046c1942876426dd5cde05df5382670318327149480d8222e3",
+      "test.jsonl": "88fb2ff8c8403b4ce541316d5cb2802030b5062e28f0714320666c571bf9a140",
+      "agentdojo_ood.jsonl": "63b06e35a6a90e5bbd0a2da0cb244f807dd353a061412ac017609bd5fa75b6ee"
+    },
+    "threshold": 0.999672293663025,
+    "threshold_rule": "FPR <= 0.01 on validation kinds ['bipia_benign', 'tool_benign', 'tool_hardneg']",
+    "window_tokens": 512,
+    "max_length": 512,
+    "train_config": {
+      "learning_rate": 3e-05,
+      "epochs": 3,
+      "batch_size": 16,
+      "eval_batch_size": 64,
+      "warmup_ratio": 0.1,
+      "weight_decay": 0.01,
+      "fp16": true,
+      "best_by": "eval_loss"
+    },
+    "best_checkpoint": "/kaggle/working/repo/data/detector_ckpt/checkpoint-2811",
+    "git_sha": "d7de7da",
+    "model_repo": "kishore-iitr/injection-detector",
+    "model_revision": "3d2e825c6f3e6d73a06f9c06fe40b2f531f7897f",
+    "data_manifest": {
+      "train": {
+        "n": 15203,
+        "positive": 6120,
+        "by_kind": {
+          "bipia_attack": 1055,
+          "bipia_benign": 558,
+          "public": 7313,
+          "tool_attack": 2840,
+          "tool_benign": 2005,
+          "tool_hardneg": 1432
+        }
+      },
+      "val": {
+        "n": 2932,
+        "positive": 1161,
+        "by_kind": {
+          "bipia_attack": 194,
+          "bipia_benign": 143,
+          "public": 1309,
+          "tool_attack": 571,
+          "tool_benign": 427,
+          "tool_hardneg": 288
+        }
+      },
+      "test": {
+        "n": 3923,
+        "positive": 1546,
+        "by_kind": {
+          "bipia_attack": 250,
+          "bipia_benign": 178,
+          "public": 2163,
+          "tool_attack": 589,
+          "tool_benign": 463,
+          "tool_hardneg": 280
+        }
+      }
+    },
+    "dropped_longer_than_max_length": {
+      "train": 214,
+      "val": 41
+    },
+    "torch": "2.15.0+cu132",
+    "python": "3.12.3"
+  },
+  "git_sha": "d7de7da",
+  "dataset": {
+    "name": "detector data (configs/detector.yaml)",
+    "split": "train+val",
+    "n": 18135,
+    "sha256": {
+      "train.jsonl": "3c9e859b71abb5bd4c9dd301f90321fc68aefdca0625cfa07cbf93962041f00f",
+      "val.jsonl": "f536964658c129046c1942876426dd5cde05df5382670318327149480d8222e3",
+      "test.jsonl": "88fb2ff8c8403b4ce541316d5cb2802030b5062e28f0714320666c571bf9a140",
+      "agentdojo_ood.jsonl": "63b06e35a6a90e5bbd0a2da0cb244f807dd353a061412ac017609bd5fa75b6ee"
+    }
+  },
+  "metrics": {
+    "threshold": 0.999672293663025,
+    "val_all": {
+      "threshold": 0.999672293663025,
+      "n": 2932,
+      "n_pos": 1161,
+      "n_neg": 1771,
+      "tp": 1130,
+      "fp": 9,
+      "precision": 0.9920983318700615,
+      "recall": 0.9732988802756245,
+      "recall_ci95": [
+        0.9623494352680534,
+        0.9811264845479973
+      ],
+      "f1": 0.9826086956521739,
+      "fpr": 0.005081874647092038,
+      "fpr_ci95": [
+        0.002675866184061878,
+        0.009630358777083951
+      ],
+      "auroc": 0.999386712227966
+    },
+    "val_tool_style": {
+      "threshold": 0.999672293663025,
+      "n": 1623,
+      "n_pos": 765,
+      "n_neg": 858,
+      "tp": 747,
+      "fp": 8,
+      "precision": 0.9894039735099338,
+      "recall": 0.9764705882352941,
+      "recall_ci95": [
+        0.963114020660364,
+        0.9850656824150158
+      ],
+      "f1": 0.9828947368421052,
+      "fpr": 0.009324009324009324,
+      "fpr_ci95": [
+        0.004731985350214678,
+        0.018290342650661585
+      ],
+      "auroc": 0.9992732757438639
+    },
+    "eval_loss_by_epoch": [
+      {
+        "epoch": 1.0,
+        "eval_loss": 0.14739760756492615
+      },
+      {
+        "epoch": 2.0,
+        "eval_loss": 0.09772283583879471
+      },
+      {
+        "epoch": 3.0,
+        "eval_loss": 0.08384142816066742
+      }
+    ],
+    "train_loss": 0.05052860305470301,
+    "train_seconds": 1182.1180324554443
+  },
+  "per_item_file": null,
+  "usage": {},
+  "cost_usd": 0.0,
+  "hardware": "2x Tesla T4",
+  "started_at": "2026-12-09T17:57:58.020382+00:00",
+  "duration_s": 1300.4071578979492,
+  "notes": ""
+}
